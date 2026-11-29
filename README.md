@@ -55,11 +55,11 @@
 
 | 客户端 | 平台 | 脚本版本 | 脚本 |
 | --- | --- | --- | --- |
-| **Clash Verge Rev** | Windows / macOS / Linux | `2026.11.08-r1` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
-| **Bettbox** | Android | `2026.11.08-r1` | [`Bettbox-mihomoScript.js`](./Bettbox-mihomoScript.js) |
-| **FlClash** | Android / Windows / macOS / Linux | `2026.11.08-r1` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
+| **Clash Verge Rev** | Windows / macOS / Linux | `2026.11.29-r1` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
+| **Bettbox** | Android | `2026.11.29-r1` | [`Bettbox-mihomoScript.js`](./Bettbox-mihomoScript.js) |
+| **FlClash** | Android / Windows / macOS / Linux | `2026.11.29-r1` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
 
-> 三版脚本顶部版本标识当前统一为 `2026.11.08-r1`，并非每次补丁提交都修改版本标识。
+> 三版脚本顶部版本标识当前统一为 `2026.11.29-r1`，并非每次补丁提交都修改版本标识。
 >
 > 需要使用 **Mihomo 内核**，并支持 `include-all`、`exclude-type`、Rule Providers、`.mrs` 等相关特性。
 
@@ -167,7 +167,7 @@ https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/FlClash-mihomoSc
 flowchart TD
     A[机场订阅] --> B[三端覆写脚本]
     B --> C[策略组：17 固定 + 地区组]
-    B --> D[48 / 50 / 50 条路由规则]
+    B --> D[58 / 60 / 60 条路由规则]
     E[38 个上游规则集] --> D
     F[3 个自维护补丁] --> D
     F --> G[Fake-IP 与 DNS 分流]
@@ -186,7 +186,7 @@ flowchart TD
 | 脚本定义策略组 | **19–35**（按订阅地区数） | **19–35** | **19–35** |
 | 主界面可见组 | **17–26** | **17–26** | **17–26** |
 | 隐藏地区测速组 | **1–9** | **1–9** | **1–9** |
-| 分流规则 | **48** | **50** | **50** |
+| 分流规则 | **58** | **60** | **60** |
 | Rule Providers | **41** | **41** | **41** |
 
 订阅里没有节点的地区不会建组，Bettbox 关闭服务或地区开关后对应组也会减少，因此实际组数按上表的区间变化。
@@ -379,16 +379,16 @@ Expire / Traffic Remaining / Website ...
 
 ## 分流规则
 
-Clash Verge Rev 有 **48 条**、Bettbox / FlClash 各有 **50 条**分流规则；自上而下匹配，命中即停止。
+Clash Verge Rev 有 **58 条**、Bettbox / FlClash 各有 **60 条**分流规则。内核按顺序匹配，处理 UDP 时会跳过不支持 UDP 的出站。
 
 | 阶段 | 内容 | 目标 | 条数 |
 | --- | --- | --- | ---: |
 | 1 | `private` 局域网域名 | `DIRECT` | 1 |
 | 进程 | `PROCESS-NAME`：`WhatsApp.exe` / `WhatsApp` | `WhatsApp` | 2 |
-| 2 | NotebookLM / AI Studio / Gemini API 精确域名 | `Gemini / NotebookLM` | 5 |
-| 3 | `openai` / `anthropic` / `google-gemini` | 三个 AI 组 | 3 |
+| 2 | NotebookLM / AI Studio / Gemini API 域名后缀 | `Gemini / NotebookLM`，随后是同条件 `REJECT` | 10 |
+| 3 | `openai` / `anthropic` / `google-gemini` | 三个 AI 组，随后各有同条件 `REJECT` | 6 |
 | 校时（Bettbox / FlClash） | `pool.ntp.org` 及子域名 / UDP 目标端口 123 | `DIRECT` | 2 |
-| 补丁 | `SKULL_CustomDirect` / `SKULL_CustomProxy` | `DIRECT` / `国外流量` | 2 |
+| 补丁 | `SKULL_CustomDirect` / `SKULL_CustomProxy` | `DIRECT` / `国外流量`，代理补丁带同条件 `REJECT` | 3 |
 | 4 | `apple@cn` / `microsoft@cn` / 国内游戏平台与下载 CDN | `DIRECT` | 4 |
 | 5 | 七个平台域名规则 | `游戏平台` | 7 |
 | 6 | YouTube / Google / GitHub / Microsoft / Apple / Telegram / WhatsApp / X / Netflix / Disney+ / Prime Video / HBO Max / Spotify / TikTok | 对应服务组 | 14 |
@@ -396,15 +396,16 @@ Clash Verge Rev 有 **48 条**、Bettbox / FlClash 各有 **50 条**分流规则
 | 8 | `geolocation-!cn` | `国外流量` | 1 |
 | 9 | private / Google / Telegram / Twitter / 流媒体 / Meta IP | 对应目标，`no-resolve` | 6 |
 | 10 | China IP | `DIRECT`，允许解析 | 1 |
-| 末 | `MATCH` | `漏网之鱼` | 1 |
-|  | **Clash Verge Rev / Bettbox / FlClash 合计** |  | **48 / 50 / 50** |
+| 末 | `MATCH` | `漏网之鱼` → `REJECT` | 2 |
+|  | **Clash Verge Rev / Bettbox / FlClash 合计** |  | **58 / 60 / 60** |
 
 ### 关键优先级
 
 - LAN 与 AI 强制代理位于自定义补丁之前，防止直连补丁意外绕过 AI 代理约束
 - Bettbox / FlClash 在 AI 规则之后、通用服务和国外域名规则之前直连 `pool.ntp.org` 及子域名与 UDP/123；覆盖 OPPO 手机管家、云服务、健康、应用商店等应用共用的校时请求，不按应用包名整体放行
 - 自定义直连先于自定义代理，二者均优先于普通服务及 CN/Foreign 通用分类；CI 拒绝两个文件中的重叠规则
-- NotebookLM / Gemini 精确域名位于通用 Google 之前，防止 AI 流量被 Google 组提前接管
+- NotebookLM / Gemini 的域名后缀位于通用 Google 之前，DNS policy 也使用同一份后缀清单
+- AI 和代理补丁命中后，所选出口若不支持 UDP，对应流量会被拒绝。未分类流量先按 `漏网之鱼` 的选择处理，内核跳过该组后由最后一条 `MATCH,REJECT` 接管
 - `apple@cn` 位于通用 Apple 之前
 - `microsoft@cn` 位于通用 Microsoft 之前
 - 三版的国内游戏域名及下载 CDN 均位于七个平台的通用规则之前；Xbox 位于通用 Microsoft 之前
@@ -445,7 +446,7 @@ api.example.net
 
 `CustomDirect` / `CustomProxy` 同时接入 DNS policy，分别使用国内 DoH 直连和境外 DoH 经 `国外流量`，并先于通用 CN 分类；AI DNS 仍优先跟随对应 AI 组。
 
-在运行时规则 URL 正确指向本仓库的前提下，补丁内容更新只需修改 `rules/*.list`，无需调整分流脚本逻辑。提交后等待内核下一轮更新，或在客户端执行规则集更新；**这不是即时推送**。已有缓存时保留最近成功下载的内容；远端不可达且无缓存时，补丁不能生效。
+补丁内容更新只需修改 `rules/*.list`，等待内核下一轮更新或在客户端手动更新规则集。无可用缓存且下载失败时，脚本内置少量基础 LAN 域名，以及 Wise 和 `16688.store` 的直连条目。规则集成功加载后以下载内容为准。变更这些内置域名时需同步脚本和对应规则文件。
 
 > [!IMPORTANT]
 > **仓库地址迁移：** 三版脚本的 `CUSTOM_RULE_BASE`、README 安装链接及校验断言均指向 `skullvek/Mihomo-RouteKit`。使用旧版脚本的用户请更新脚本并重新应用配置，再更新规则集；只更新订阅或 README 不会改写已导入脚本中的下载地址。
@@ -572,7 +573,7 @@ FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 D
 
 三版均合并 `rule-set:SKULL_FakeIPFilter`、订阅中兼容的 blacklist 和脚本固定排除项，去重后输出。订阅原为 whitelist / rule 模式时不继承其列表，避免把不同语义直接套入 blacklist。
 
-局域网、时间同步、QQ 登录等基础项保留在 JS 中；Clash Verge Rev / FlClash 还保留 Windows 网络检测项。远端补丁初始含 `+.pool.ntp.org`、`+.msftconnecttest.com`、`+.msftncsi.com`，可独立追加兼容域名。远端更新失败不会移除脚本本地基础项；排除 Fake-IP 不代表将该域名直连，实际连接仍按路由规则选择出口。
+三版脚本均内置局域网、时间同步、QQ 登录和 Windows 网络检测的基础排除项。远端补丁初始含 `+.pool.ntp.org`、`+.msftconnecttest.com`、`+.msftncsi.com`，可独立追加兼容域名。远端更新失败不会移除脚本本地基础项。排除 Fake-IP 后，连接仍按路由规则选择出口。
 
 ---
 
@@ -595,6 +596,8 @@ FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 D
 
 - 重复名称：跳过重复项
 - 旧组与订阅节点重名：改用 `__SKULL_OLD__...` 作为隐藏组保留
+- 代理 provider 与策略组同名，或使用内核保留名 `default` 时，生成 `__SKULL_PROVIDER__...` 别名并同步更新相关 `use`
+- 旧组的 `proxies` 和节点的 `dialer-proxy` 引用静态出站。无法解析的目标回落 `REJECT`，动态 provider 成员通过 `use` 加入组
 - 依赖成环或指向不存在的目标：切断该引用并替换为 `REJECT`；纯组引用环单独切断，保证配置可加载
 - 显式 `proxies` 只应用组的 `exclude-filter` / AdapterType `exclude-type`，组 `filter` 不影响它们；自动成员再应用 `filter`。已被排除的成员不会触发误切，`default-selected` 只表示偏好，不是执行边
 - 对无法确认的自定义 regexp2 排除式，不据此认定节点在组内，不破坏合法 dialer；可确定的节点/组/provider 循环仍按 REJECT 降级
@@ -808,7 +811,7 @@ JavaScript 排序只能直接处理 `config.proxies` 中已经展开的节点。
 <details>
 <summary><b>规则集首次加载失败怎么办？</b></summary>
 
-上游 Rule Providers 通过 jsDelivr 获取 `.mrs` 文件，自维护补丁通过 GitHub Raw 获取 `.list` 文件。首次加载需要网络可达；失败时相关流量会继续匹配后续规则或最终进入 `漏网之鱼`，后续按 interval 重新更新。
+上游 Rule Providers 通过 jsDelivr 获取 `.mrs` 文件，自维护补丁通过 GitHub Raw 获取 `.list` 文件。首次下载失败时，基本 LAN 域名、Wise 和 `16688.store` 仍按内置条目直连。其余缺失规则集会跳过匹配。恢复连接后可在客户端手动更新规则集。
 
 </details>
 
@@ -884,9 +887,9 @@ python tests/quickjs_check.py
 node tests/mihomo-ci.js "$RUNNER_TEMP/mihomo/mihomo"
 ```
 
-测试配置全部使用示例地址与假密码。CI 仅下载固定版本内核，不访问远端规则 URL 或真实节点；运行态副本关闭 DNS、TUN、NTP 和入站端口，移除 rule providers，使用 `MATCH,REJECT`。组临时改为 select 以关闭周期测速，provider health-check 关闭；合成 HTTP provider 只从回环服务器经受控直连路径（DIRECT，或有效成员仅 DIRECT 的测试组）下载。`-t` 使用保留原组类型、规则和 DNS 结构的完整合成配置。每个临时内核均在 finally 中停止并等待回收，失败时上传合成配置和日志。
+测试配置使用示例地址和假密码，CI 下载固定版本的 Mihomo。`-t` 校验保留原组类型、规则和 DNS 结构的合成配置。成员检查关闭 DNS 和入站，使用 `MATCH,REJECT`。分流检查保留生成的规则和 DNS policy，使用回环 SOCKS、DNS 和 HTTP 服务验证 UDP 拒绝、规则优先级、DNS 选路及规则更新。每个临时内核在 `finally` 中停止并等待回收，失败时上传合成配置和日志。
 
-这些检查验证脚本行为与固定内核的组成员语义；远端资源可达性、真实节点连接、设备 TUN/DNS 泄露和客户端最终覆写仍需设备确认。QuickJS 对照不等同于 Clash Verge Rev 的 Boa 引擎或客户端端到端验证。结构图保留：本次没有改变主组顺序、名称或默认值，图示仍是保守保留 9 地区的情形。
+回环检查验证固定内核的行为。设备上的远端规则下载、节点连接、TUN 和客户端覆写仍需实测。结构图展示保留全部 9 个地区时的策略组顺序和默认值。
 
 ---
 

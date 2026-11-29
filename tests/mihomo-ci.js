@@ -11,6 +11,7 @@ const {spawn} = require('node:child_process');
 const {once} = require('node:events');
 const {SCRIPTS, execute, fixture} = require('./helpers');
 const {cases, node} = require('./repair-cases');
+const {routingRuntime} = require('./routing-ci');
 const binary = path.resolve(process.argv[2] || '');
 let artifacts;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -20,6 +21,12 @@ async function listen(server) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   return server.address().port;
+}
+async function reservePort() {
+  const server = net.createServer();
+  const port = await listen(server);
+  await new Promise(resolve => server.close(resolve));
+  return port;
 }
 async function request(url, options = {}) {
   const response = await fetch(url, {...options, signal: AbortSignal.timeout(2000)});
@@ -106,9 +113,7 @@ function assertSource(item, output) {
   }
 }
 async function runtime(item, config, directory) {
-  const portHolder = net.createServer();
-  const port = await listen(portHolder);
-  await new Promise(resolve => portHolder.close(resolve));
+  const port = await reservePort();
   const out = clone(config);
   out.dns = {enable: false};
   out.rules = ['MATCH,REJECT'];
@@ -183,7 +188,14 @@ async function main() {
     await stop(version, versionClosed);
   }
   let remoteNodes = [node('香港备用')];
+  let directAvailable = false;
   const server = http.createServer((req, res) => {
+    if (req.url === '/SKULL_Lan' || req.url === '/SKULL_CustomDirect') {
+      const available = req.url === '/SKULL_CustomDirect' && directAvailable;
+      res.writeHead(available ? 200 : 404, {'Content-Type': 'text/plain'});
+      res.end(available ? '+.wise.com\nnext.example\n' : 'unavailable\n');
+      return;
+    }
     res.writeHead(200, {'Content-Type': 'application/json'});
     res.end(JSON.stringify({proxies: remoteNodes}));
   });
@@ -216,6 +228,13 @@ async function main() {
         await runtime(item, config, directory);
         console.log(`${script}: ${item.label}: -t success marker + runtime assertions passed`);
       }
+      directAvailable = false;
+      const directory = path.join(artifacts, index + '-routing');
+      fs.mkdirSync(directory);
+      await routingRuntime(script, directory, origin, () => { directAvailable = true; }, {
+        binary, fullConfig, reservePort, request, eventually, stop
+      });
+      console.log(`${script}: UDP routing, DNS policy and rule provider fallback + refresh passed`);
     }
   } finally {
     if (server.listening) await new Promise(resolve => server.close(resolve));

@@ -19,4 +19,7 @@ for case in cases:
         context.eval("Object.assign(ruleOptionsEnable, " + json.dumps(case["options"]["toggles"]) + ");")
     actual = json.loads(context.eval("JSON.stringify(main(" + json.dumps(case["input"]) + "))"))
     assert actual == case["expected"], f'{case["script"]}: {case["label"]} differs from Node'
+    actual_policy = actual.get("dns", {}).get("nameserver-policy", {})
+    expected_policy = case["expected"].get("dns", {}).get("nameserver-policy", {})
+    assert list(actual_policy) == list(expected_policy), f'{case["script"]}: {case["label"]} DNS policy order differs from Node'
 print(f"QuickJS: {len(cases)} cases passed (all scripts, DNS modes, all Bettbox toggles)")

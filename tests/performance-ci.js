@@ -66,6 +66,40 @@ const sources = new Map(SCRIPTS.map(file => [file, {
   after: fs.readFileSync(path.join(ROOT, file), 'utf8')
 }]));
 
+// Apply only the reviewed routing, DNS and cold-start changes to historical output.
+// Dependency repairs have dedicated fixtures with their own Node, QuickJS and core assertions.
+function expectedRouting(output, file) {
+  if (!output.rules?.includes('RULE-SET,SKULL_CustomProxy,国外流量')) return output;
+  const geminiDomains = ['notebooklm.google', 'notebooklm.google.com', 'aistudio.google.com',
+    'ai.google.dev', 'generativelanguage.googleapis.com'];
+  const guarded = new Set([...geminiDomains.map(domain => 'DOMAIN-SUFFIX,' + domain),
+    'RULE-SET,SKULL_OpenAI', 'RULE-SET,SKULL_Claude', 'RULE-SET,SKULL_Gemini', 'RULE-SET,SKULL_CustomProxy']);
+  assert.equal(output.rules.at(-1), 'MATCH,漏网之鱼');
+  let guards = 0;
+  output.rules = output.rules.flatMap(rule => {
+    const condition = rule.slice(0, rule.lastIndexOf(','));
+    if (!guarded.has(condition)) return [rule];
+    guards += 1;
+    return [rule, condition + ',REJECT'];
+  });
+  assert.equal(guards, guarded.size);
+  output.rules.push('MATCH,REJECT');
+
+  const {'rule-set:SKULL_Lan': lan, ...policy} = output.dns['nameserver-policy'];
+  output.dns['nameserver-policy'] = {
+    'rule-set:SKULL_Lan': lan,
+    ...Object.fromEntries(geminiDomains.map(domain => ['+.' + domain, policy['rule-set:SKULL_Gemini']])),
+    ...policy
+  };
+  if (file === SCRIPTS[1]) {
+    output.dns['fake-ip-filter'] = [...new Set([...output.dns['fake-ip-filter'], '+.msftconnecttest.com', '+.msftncsi.com'])];
+  }
+  const providers = output['rule-providers'];
+  providers.SKULL_Lan.payload = ['localhost', '+.lan', '+.local', '+.home.arpa'];
+  providers.SKULL_CustomDirect.payload = ['+.wise.com', '+.transferwise.com', '+.wise.us', '+.wise.jobs', '+.wi.se', '+.16688.store'];
+  return output;
+}
+
 function compilationCount(file, source, input) {
   const metrics = {compiles: 0};
   prepare(file, source, {}, metrics).run(input);
@@ -95,7 +129,7 @@ if (baselineOnly) {
 
 // Compare complete serialized configs AND ordered diagnostics, including every
 // shared QuickJS case, collisions, uncertain regexp2 semantics and Bettbox toggles.
-const cases = require('./engine-cases').cases.slice();
+const cases = require('./engine-cases').cases.filter(item => !item.intentionalDelta);
 for (const file of SCRIPTS) {
   for (const workload of workloads) cases.push({script: file, label: workload.label, input: workload.input});
   cases.push({script: file, label: 'pure-group-cycle-without-node-dialer', input: {
@@ -123,7 +157,12 @@ for (const item of cases) {
   const {before, after} = sources.get(item.script);
   const oldRun = prepare(item.script, before, item.options);
   const newRun = prepare(item.script, after, item.options);
-  assert.deepEqual(newRun.run(item.input), oldRun.run(item.input), item.script + ': ' + item.label);
+  const actual = newRun.run(item.input);
+  const expected = expectedRouting(oldRun.run(item.input), item.script);
+  assert.deepEqual(actual, expected, item.script + ': ' + item.label);
+  if (expected.dns?.['nameserver-policy']) {
+    assert.deepEqual(Object.keys(actual.dns['nameserver-policy']), Object.keys(expected.dns['nameserver-policy']));
+  }
   assert.deepEqual(newRun.diagnostics, oldRun.diagnostics, item.script + ': diagnostics / ' + item.label);
   evidence.equivalence += 1;
 }
@@ -135,7 +174,7 @@ for (const file of SCRIPTS) {
   const newRun = prepare(file, after);
   const sequence = cases.filter(item => item.script === file && !item.options).slice().reverse();
   for (const item of sequence) {
-    assert.deepEqual(newRun.run(item.input), oldRun.run(item.input), file + ': reused VM / ' + item.label);
+    assert.deepEqual(newRun.run(item.input), expectedRouting(oldRun.run(item.input), file), file + ': reused VM / ' + item.label);
     assert.deepEqual(newRun.diagnostics, oldRun.diagnostics, file + ': reused VM diagnostics / ' + item.label);
     evidence.equivalence += 1;
   }

@@ -49,4 +49,17 @@ for (const enabled of [true, false]) cases.push({
   options: {toggles: {ChatGPT: enabled, '地区分组': false}}, collisionEnabled: enabled
 });
 cases.push({label: 'excluded-provider-download', input: {'proxy-providers': {p: {type: 'http', url: 'http://127.0.0.1:1/provider', path: './providers/p.json', proxy: 'g', filter: '^JP', payload: [node('JP01')]}}, 'proxy-groups': [{name: 'g', type: 'select', proxies: ['DIRECT'], use: ['p'], 'exclude-filter': '^JP'}]}, providerProxy: 'g', regions, members: {g: ['DIRECT']}});
+cases.push({label: 'provider-name-collision', input: {
+  proxies: [node('x', {'dialer-proxy': 'g'})],
+  'proxy-providers': {Telegram: {type: 'inline', payload: [node('日本01')]}},
+  'proxy-groups': [{name: 'g', type: 'select', use: ['Telegram']}]
+}, providerAlias: ['Telegram', '__SKULL_PROVIDER__Telegram'], members: {g: ['日本01']}, diagnostic: '已重命名', intentionalDelta: true});
+cases.push({label: 'static-references-with-provider', input: {
+  ...provider({}), proxies: [node('x', {'dialer-proxy': 'g'}), node('y', {'dialer-proxy': 'missing'})],
+  'proxy-groups': [{name: 'g', type: 'select', proxies: ['香港01', 'DIRECT']}]
+}, dialers: {x: 'g', y: 'REJECT'}, rawMembers: {g: ['REJECT', 'DIRECT']}, members: {g: ['REJECT', 'DIRECT']}, diagnostic: '代理依赖不存在', intentionalDelta: true});
+cases.push({label: 'pass-rule-reserved', input: {
+  proxies: [node('PASS-RULE'), node('x', {'dialer-proxy': 'g'})],
+  'proxy-groups': [{name: 'g', type: 'select', proxies: ['PASS-RULE']}]
+}, rawMembers: {g: ['PASS-RULE']}, members: {g: ['PASS-RULE']}, diagnostic: '已重命名', intentionalDelta: true});
 module.exports = {cases, regions, node};

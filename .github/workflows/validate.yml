@@ -52,7 +52,7 @@ jobs:
             --output "$RUNNER_TEMP/mihomo/mihomo.gz"
           gunzip "$RUNNER_TEMP/mihomo/mihomo.gz"
           chmod 755 "$RUNNER_TEMP/mihomo/mihomo"
-      - name: Validate synthetic full configs and isolated core runtime membership
+      - name: Validate synthetic configs, core membership, routing and DNS policies
         run: node tests/mihomo-ci.js "$RUNNER_TEMP/mihomo/mihomo"
       - name: Upload synthetic core evidence on failure
         if: failure()

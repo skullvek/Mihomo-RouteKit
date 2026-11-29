@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {SCRIPTS, fixture, execute} = require('./helpers');
-const BUILTINS = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE', 'GLOBAL']);
+const BUILTINS = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'PASS-RULE', 'COMPATIBLE', 'GLOBAL']);
 function references(config) {
   const groups = config['proxy-groups'];
   const names = groups.map(g => g.name).concat((config.proxies || []).map(p => p.name));
@@ -96,11 +96,39 @@ for (const file of SCRIPTS) {
     assert.equal(c.rules.filter(rule => rule.endsWith(',流媒体') || rule === 'RULE-SET,SKULL_NetflixIP,流媒体,no-resolve').length, 7);
     assert.deepEqual(c['proxy-groups'].find(g => g.name === '漏网之鱼').proxies, ['国外流量', '全球手动', '自动选择', 'DIRECT']);
     assert.ok(c.rules.includes('RULE-SET,SKULL_ChinaIP,DIRECT'));
-    assert.equal(c.rules.at(-1), 'MATCH,漏网之鱼');
+    assert.deepEqual(c.rules.slice(-2), ['MATCH,漏网之鱼', 'MATCH,REJECT']);
     assert.ok(c.dns.nameserver.every(url => url.endsWith('#国外流量')));
     assert.ok(c.dns['proxy-server-nameserver'].every(url => url.endsWith('#DIRECT')));
     assert.equal(c.dns['direct-nameserver-follow-policy'], true);
     assert.ok(c.dns['direct-nameserver'].every(url => url.endsWith('#DIRECT')));
+  });
+  test(`${file}: mandatory proxy routes reject an unsupported UDP outbound before weaker matches`, () => {
+    const {rules} = execute(file, fixture('direct-proxies'));
+    assert.equal(rules.length, file === SCRIPTS[0] ? 58 : 60);
+    const gemini = rules.filter(rule => rule.startsWith('DOMAIN-SUFFIX,') && rule.endsWith(',Gemini / NotebookLM'));
+    assert.equal(gemini.length, 5);
+    for (const rule of [...gemini, 'RULE-SET,SKULL_OpenAI,ChatGPT', 'RULE-SET,SKULL_Claude,Claude',
+      'RULE-SET,SKULL_Gemini,Gemini / NotebookLM', 'RULE-SET,SKULL_CustomProxy,国外流量']) {
+      const index = rules.indexOf(rule);
+      assert.ok(index >= 0, rule);
+      assert.equal(rules[index + 1], rule.slice(0, rule.lastIndexOf(',') + 1) + 'REJECT');
+    }
+  });
+  test(`${file}: Gemini suffixes use their routed DNS group and critical sets have local fallback`, () => {
+    const out = execute(file, fixture('direct-proxies'));
+    const policy = out.dns['nameserver-policy'];
+    const keys = Object.keys(policy);
+    assert.ok(keys.indexOf('rule-set:SKULL_Lan') < keys.indexOf('+.ai.google.dev'));
+    for (const domain of ['notebooklm.google', 'notebooklm.google.com', 'aistudio.google.com', 'ai.google.dev', 'generativelanguage.googleapis.com']) {
+      assert.deepEqual(policy['+.' + domain], policy['rule-set:SKULL_Gemini']);
+      assert.ok(keys.indexOf('+.' + domain) < keys.indexOf('rule-set:SKULL_China'));
+    }
+    const providers = out['rule-providers'];
+    assert.deepEqual(providers.SKULL_Lan.payload, ['localhost', '+.lan', '+.local', '+.home.arpa']);
+    const list = require('node:fs').readFileSync(require('node:path').join(__dirname, '../rules/direct.list'), 'utf8').split(/\r?\n/);
+    const fallback = providers.SKULL_CustomDirect.payload;
+    for (const domain of ['+.wise.com', '+.transferwise.com', '+.wise.us', '+.wise.jobs', '+.wi.se', '+.16688.store']) assert.ok(fallback.includes(domain));
+    for (const domain of fallback) assert.ok(list.includes(domain), domain);
   });
   test(`${file}: airport tokens classified once with letter boundaries`, () => {
     // 9 个地区各放一个节点，保证 9 个地区组都存在，再用组自身的 filter 反查分类结果。
@@ -325,9 +353,11 @@ test('FlClash: defaults inherit Bettbox routing with current-repository patches'
     const flclash = execute(SCRIPTS[2], fixture(name), {noFromEntries: true});
     assert.deepEqual(flclash['proxy-groups'], bettbox['proxy-groups']);
     assert.deepEqual(flclash.rules, bettbox.rules);
-    assert.equal(flclash.rules.length, 50);
+    assert.equal(flclash.rules.length, 60);
     assert.deepEqual(flclash['rule-providers'], bettbox['rule-providers']);
     assert.deepEqual(flclash.dns['nameserver-policy'], bettbox.dns['nameserver-policy']);
+    assert.deepEqual(Object.keys(flclash.dns['nameserver-policy']), Object.keys(bettbox.dns['nameserver-policy']));
+    assert.deepEqual(flclash.dns['fake-ip-filter'], bettbox.dns['fake-ip-filter']);
     assert.equal(flclash.dns['direct-nameserver-follow-policy'], true);
     for (const domain of ['+.msftconnecttest.com', '+.msftncsi.com']) {
       assert.ok(flclash.dns['fake-ip-filter'].includes(domain));
@@ -363,7 +393,27 @@ test('Clash Verge / Bettbox: defaults agree except system NTP direct routes', ()
     ]);
     assert.deepEqual(a.rules, b.rules.filter(rule => !androidNtp.has(rule)));
     assert.deepEqual(a['rule-providers'], b['rule-providers']);
+    const {'+.pool.ntp.org': ntp, ...sharedPolicy} = b.dns['nameserver-policy'];
+    assert.ok(ntp);
+    assert.deepEqual(a.dns['nameserver-policy'], sharedPolicy);
+    assert.deepEqual(Object.keys(a.dns['nameserver-policy']), Object.keys(sharedPolicy));
+    assert.deepEqual(a.dns['fake-ip-filter'], b.dns['fake-ip-filter']);
   }
+});
+test('script versions match the three README rows and version note', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const {ROOT} = require('./helpers');
+  const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
+  const readme = read('README.md');
+  const version = read(SCRIPTS[0]).match(/^\/\/ Version: (\d{4}\.\d{2}\.\d{2}-r\d+)$/m)?.[1];
+  assert.ok(version);
+  for (const script of SCRIPTS) {
+    assert.ok(read(script).split(/\r?\n/).includes('// Version: ' + version), script);
+    const row = readme.split(/\r?\n/).find(line => line.includes('| [`' + script + '`]'));
+    assert.ok(row?.includes('`' + version + '`'), script);
+  }
+  assert.ok(readme.includes('三版脚本顶部版本标识当前统一为 `' + version + '`'));
 });
 test('Bettbox: service and region toggles leave no broken references', () => {
   const names = ['ChatGPT', 'Claude', 'Gemini / NotebookLM', 'Google', 'GitHub', 'Microsoft', 'Apple', 'Telegram', 'X', 'YouTube', '流媒体', 'WhatsApp', '游戏平台', '地区分组'];

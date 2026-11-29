@@ -1,0 +1,174 @@
+'use strict';
+// Real-core probes use loopback sinks, synthetic DNS and synthetic rule providers.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const net = require('node:net');
+const dgram = require('node:dgram');
+const {Resolver} = require('node:dns').promises;
+const {spawn} = require('node:child_process');
+const {once} = require('node:events');
+const {execute} = require('./helpers');
+const {node} = require('./repair-cases');
+
+async function bindUDP(sockets) {
+  const socket = dgram.createSocket('udp4');
+  sockets.push(socket);
+  socket.bind(0, '127.0.0.1');
+  await once(socket, 'listening');
+  return socket;
+}
+
+async function dnsResponder(lastOctet, sockets) {
+  const socket = await bindUDP(sockets);
+  socket.on('message', (query, remote) => {
+    // A response to one uncompressed A-record question from Mihomo.
+    let end = 12;
+    while (end < query.length && query[end] > 0) end += query[end] + 1;
+    if (end + 5 > query.length || query.readUInt16BE(end + 1) !== 1) return;
+    const headerAndQuestion = Buffer.from(query.subarray(0, end + 5));
+    headerAndQuestion.writeUInt16BE(0x8180, 2);
+    headerAndQuestion.writeUInt16BE(1, 6);
+    headerAndQuestion.writeUInt16BE(0, 8);
+    headerAndQuestion.writeUInt16BE(0, 10);
+    const answer = Buffer.from([0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 30, 0, 4, 127, 0, 0, lastOctet]);
+    socket.send(Buffer.concat([headerAndQuestion, answer]), remote.port, remote.address);
+  });
+  return 'udp://127.0.0.1:' + socket.address().port;
+}
+
+function readBytes(socket, count) {
+  return new Promise((resolve, reject) => {
+    if (socket.destroyed) return reject(new Error('SOCKS reply closed early'));
+    const onClose = () => {
+      socket.off('readable', read);
+      reject(new Error('SOCKS reply closed early'));
+    };
+    function read() {
+      const buffer = socket.read(count);
+      if (buffer === null) return;
+      socket.off('readable', read);
+      socket.off('close', onClose);
+      resolve(buffer);
+    }
+    socket.once('close', onClose);
+    socket.on('readable', read);
+    read();
+  });
+}
+
+async function sendSocksUDP(port, host, dstPort, check) {
+  const control = net.createConnection(port, '127.0.0.1');
+  const sockets = [];
+  control.setTimeout(5000, () => control.destroy());
+  control.on('error', () => {}); // A failed exchange also rejects on closure.
+  try {
+    await once(control, 'connect');
+    control.write(Buffer.from([5, 1, 0]));
+    assert.deepEqual(await readBytes(control, 2), Buffer.from([5, 0]));
+    control.write(Buffer.from([5, 3, 0, 1, 0, 0, 0, 0, 0, 0]));
+    const reply = await readBytes(control, 10);
+    assert.deepEqual(reply.subarray(0, 4), Buffer.from([5, 0, 0, 1]));
+    const domain = Buffer.from(host);
+    const packet = Buffer.concat([Buffer.from([0, 0, 0, 3, domain.length]), domain, Buffer.from([dstPort >> 8, dstPort & 255, 1])]);
+    const udp = await bindUDP(sockets);
+    await new Promise((resolve, reject) => {
+      udp.send(packet, reply.readUInt16BE(8), '127.0.0.1', error => error ? reject(error) : resolve());
+    });
+    await check();
+  } finally {
+    for (const socket of sockets) socket.close();
+    control.destroy();
+  }
+}
+
+async function routingRuntime(script, directory, origin, setDirectAvailable, tools) {
+  const {binary, fullConfig, reservePort, request, eventually, stop} = tools;
+  const output = execute(script, {proxies: [node('NoUDP', {udp: false}), {name: 'RouteMarker', type: 'reject'}]});
+  const out = fullConfig(output, directory, origin);
+  const controller = await reservePort();
+  const inbound = await reservePort();
+  const dnsPort = await reservePort();
+  out.mode = 'rule';
+  out['external-controller'] = '127.0.0.1:' + controller;
+  out['mixed-port'] = inbound;
+  const sets = {
+    SKULL_Google: ['probe.ai.google.dev'], SKULL_Microsoft: ['xboxlive.com'], SKULL_Xbox: ['xboxlive.com'],
+    SKULL_CustomProxy: ['+.qoder.com'], SKULL_China: ['+.qoder.com', 'dns.probe.ai.google.dev']
+  };
+  for (const [name, domains] of Object.entries(sets)) fs.writeFileSync(out['rule-providers'][name].path, domains.join('\n') + '\n');
+  for (const name of ['SKULL_Lan', 'SKULL_CustomDirect']) {
+    out['rule-providers'][name] = {...output['rule-providers'][name],
+      url: origin + '/' + name, path: path.join(directory, name + '.cache'), proxy: 'DIRECT'};
+  }
+  const probes = [
+    ['qoder.com', /RuleSet\(SKULL_CustomProxy\) using REJECT/],
+    ['probe.ai.google.dev', /DomainSuffix\(ai\.google\.dev\) using .*RouteMarker/],
+    ['xboxlive.com', /RuleSet\(SKULL_Xbox\) using 游戏平台\[DIRECT\]/],
+    ['wise.com', /RuleSet\(SKULL_CustomDirect\) using DIRECT/],
+    ['16688.store', /RuleSet\(SKULL_CustomDirect\) using DIRECT/],
+    ['router.lan', /RuleSet\(SKULL_Lan\) using DIRECT/],
+    ['unclassified.example', /match Match using REJECT/i]
+  ];
+  out.hosts = Object.fromEntries([...probes.map(([host]) => host), 'next.example'].map(host => [host, '127.0.0.1']));
+  const sockets = [];
+  let child;
+  let closed;
+  let log = '';
+  try {
+    const sink = await bindUDP(sockets);
+    const dstPort = sink.address().port;
+    const [domestic, foreign, gemini, lan] = await Promise.all([2, 3, 4, 5].map(n => dnsResponder(n, sockets)));
+    // Preserve policy order and differentiate its targets. All DNS transports stay on loopback.
+    const loopbackDns = urls => [urls[0] === 'system' ? lan : urls[0].endsWith('#DIRECT') ? domestic
+      : urls[0].endsWith('#Gemini / NotebookLM') ? gemini : foreign];
+    for (const [key, upstreams] of Object.entries(out.dns['nameserver-policy'])) {
+      out.dns['nameserver-policy'][key] = loopbackDns(upstreams);
+    }
+    Object.assign(out.dns, {listen: '127.0.0.1:' + dnsPort, 'enhanced-mode': 'redir-host', 'respect-rules': false,
+      nameserver: [foreign], 'default-nameserver': [domestic], 'direct-nameserver': [domestic], 'proxy-server-nameserver': [domestic]});
+    for (const group of out['proxy-groups']) {
+      group.type = 'select';
+      for (const key of ['url', 'interval', 'tolerance', 'timeout', 'lazy']) delete group[key];
+      if (group.name === 'Gemini / NotebookLM') {
+        group.proxies = ['RouteMarker'];
+        group['default-selected'] = 'RouteMarker';
+      }
+    }
+    const configPath = path.join(directory, 'routing.json');
+    fs.writeFileSync(configPath, JSON.stringify(out, null, 2));
+    child = spawn(binary, ['-d', directory, '-f', configPath], {stdio: ['ignore', 'pipe', 'pipe']});
+    child.stdout.on('data', data => { log += data; });
+    child.stderr.on('data', data => { log += data; });
+    closed = once(child, 'close');
+    const endpoint = 'http://127.0.0.1:' + controller;
+    await eventually('routing ready', child, () => log, async () => {
+      const proxies = (await request(endpoint + '/proxies')).proxies;
+      assert.equal(proxies.NoUDP.udp, false);
+      assert.equal(proxies['全球手动'].now, 'NoUDP');
+      assert.equal(proxies['Gemini / NotebookLM'].now, 'RouteMarker');
+      assert.match(log, /initial rule provider SKULL_CustomDirect error/i);
+      assert.match(log, /initial rule provider SKULL_Lan error/i);
+    });
+    const resolver = new Resolver({timeout: 500, tries: 1});
+    resolver.setServers(['127.0.0.1:' + dnsPort]);
+    for (const [host, result] of [['dns.probe.ai.google.dev', 4], ['dns.qoder.com', 3], ['dns.wise.com', 2], ['dns.router.lan', 5]]) {
+      await eventually('DNS ' + host, child, () => log, async () => {
+        assert.deepEqual(await resolver.resolve4(host), ['127.0.0.' + result]);
+      });
+    }
+    const checkRoute = (host, evidence) => sendSocksUDP(inbound, host, dstPort, () => eventually('UDP ' + host, child, () => log, () => {
+      assert.match(log.split('\n').filter(line => line.includes(host + ':' + dstPort)).join('\n'), evidence);
+    }));
+    for (const [host, evidence] of probes) await checkRoute(host, evidence);
+    setDirectAvailable();
+    await request(endpoint + '/providers/rules/SKULL_CustomDirect', {method: 'PUT'});
+    await checkRoute('next.example', /RuleSet\(SKULL_CustomDirect\) using DIRECT/);
+  } finally {
+    if (child) await stop(child, closed);
+    for (const socket of sockets) socket.close();
+    fs.writeFileSync(path.join(directory, 'routing.log'), log);
+  }
+}
+
+module.exports = {routingRuntime};

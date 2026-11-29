@@ -15,6 +15,12 @@ function assertOutput(item, out) {
   if (item.regions) assert.deepEqual(groups.filter(g => /聚合$|^其他地区$/.test(g.name)).map(g => g.name), item.regions);
   if (item.providerProxy) assert.equal(out['proxy-providers'].p.proxy, item.providerProxy);
   if (item.providerDialer) assert.equal(out['proxy-providers'].p.override['dialer-proxy'], item.providerDialer);
+  if (item.providerAlias) {
+    const [original, alias] = item.providerAlias;
+    assert.deepEqual(Object.keys(out['proxy-providers']), [alias]);
+    assert.deepEqual(out['proxy-providers'][alias].payload, item.input['proxy-providers'][original].payload);
+    for (const name of ['全球手动', 'g']) assert.deepEqual(groups.find(g => g.name === name).use, [alias]);
+  }
   if (item.brokenNodeCycle) assert.ok(out.proxies.some(p => p['dialer-proxy'] === 'REJECT'));
   if (item.label.startsWith('malformed-use')) {
     const g = groups.find(g => g.name === 'g');
@@ -48,9 +54,11 @@ for (const script of SCRIPTS) for (const item of cases) {
 }
 test('audit edge cases have identical group/provider/node behavior across clients', () => {
   for (const item of cases.filter(c => !c.bettboxOnly)) {
-    const outputs = SCRIPTS.map(script => execute(script, item.input));
+    const diagnostics = SCRIPTS.map(() => []);
+    const outputs = SCRIPTS.map((script, i) => execute(script, item.input, {diagnostics: diagnostics[i]}));
     for (const out of outputs.slice(1)) for (const field of ['proxies', 'proxy-providers', 'proxy-groups']) {
       assert.deepEqual(out[field], outputs[0][field], item.label + ': ' + field);
     }
+    for (const messages of diagnostics.slice(1)) assert.deepEqual(messages, diagnostics[0], item.label + ': diagnostics');
   }
 });
