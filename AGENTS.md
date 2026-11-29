@@ -31,7 +31,6 @@
 | `.github/workflows/validate.yml` | push / PR / 手动触发 | 语法 → Node → QuickJS → 固定 Mihomo |
 | `assets/proxy-groups.png` | README「结构总览」用的结构图 | 组顺序或默认值变了必须重画，**图不能与脚本矛盾** |
 | `README.md` | 用户文档 | 见第 5 节的同步点清单 |
-| `PROGRESS.md` | 维护进度与变更日志 | 每次改动追加一行 |
 
 ## 3. 不可破坏的契约
 
@@ -91,7 +90,7 @@
 6. 版本说明句（「三版脚本顶部版本标识当前统一为 …」，在快速开始的版本表下方）
 7. 必要时 `assets/proxy-groups.png` 重新出图（顺序、默认值、组数变化时）
 
-README **不再保留「最近维护」表**：变更历史只写本文件 `PROGRESS.md`，不要再往 README 里添加发布流水账。
+README 记录当前用法与行为。维护变更通过 Git 提交说明记录，可从 [GitHub 提交历史](https://github.com/skullvek/Mihomo-RouteKit/commits/main/) 查阅。
 
 ## 6. 验证
 
