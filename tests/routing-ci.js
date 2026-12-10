@@ -94,15 +94,21 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
   out['mixed-port'] = inbound;
   const sets = {
     SKULL_Google: ['probe.ai.google.dev'], SKULL_Microsoft: ['xboxlive.com'], SKULL_Xbox: ['xboxlive.com'],
-    SKULL_CustomProxy: ['+.qoder.com'], SKULL_China: ['+.qoder.com', 'dns.probe.ai.google.dev']
+    SKULL_China: ['+.today.ai', '+.qoder.com', 'dns.probe.ai.google.dev'],
+    SKULL_Foreign: ['overseas.example']
   };
   for (const [name, domains] of Object.entries(sets)) fs.writeFileSync(out['rule-providers'][name].path, domains.join('\n') + '\n');
-  for (const name of ['SKULL_Lan', 'SKULL_CustomDirect']) {
+  fs.writeFileSync(out['rule-providers'].SKULL_ChinaIP.path, '127.0.0.2/32\n');
+  for (const name of ['SKULL_Lan', 'SKULL_CustomDirect', 'SKULL_CustomProxy', 'SKULL_OpenAI', 'SKULL_Claude']) {
     out['rule-providers'][name] = {...output['rule-providers'][name],
       url: origin + '/' + name, path: path.join(directory, name + '.cache'), proxy: 'DIRECT'};
   }
   const probes = [
+    ['today.ai', /DomainSuffix\(today\.ai\) using REJECT/],
     ['qoder.com', /RuleSet\(SKULL_CustomProxy\) using REJECT/],
+    ['chatgpt.com', /RuleSet\(SKULL_OpenAI\) using REJECT/],
+    ['claude.ai', /RuleSet\(SKULL_Claude\) using REJECT/],
+    ['overseas.example', /RuleSet\(SKULL_Foreign\) using REJECT/],
     ['probe.ai.google.dev', /DomainSuffix\(ai\.google\.dev\) using .*RouteMarker/],
     ['xboxlive.com', /RuleSet\(SKULL_Xbox\) using 游戏平台\[DIRECT\]/],
     ['wise.com', /RuleSet\(SKULL_CustomDirect\) using DIRECT/],
@@ -110,7 +116,8 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     ['router.lan', /RuleSet\(SKULL_Lan\) using DIRECT/],
     ['unclassified.example', /match Match using REJECT/i]
   ];
-  out.hosts = Object.fromEntries([...probes.map(([host]) => host), 'next.example'].map(host => [host, '127.0.0.1']));
+  out.hosts = Object.fromEntries([...probes.map(([host]) => host), 'next.example', 'new-proxy.example', 'fresh.today.ai'].map(host => [host, '127.0.0.1']));
+  out.hosts['overseas.example'] = '127.0.0.2'; // Would otherwise hit the synthetic ChinaIP direct rule.
   const sockets = [];
   let child;
   let closed;
@@ -149,10 +156,13 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
       assert.equal(proxies['Gemini / NotebookLM'].now, 'RouteMarker');
       assert.match(log, /initial rule provider SKULL_CustomDirect error/i);
       assert.match(log, /initial rule provider SKULL_Lan error/i);
+      assert.match(log, /initial rule provider SKULL_CustomProxy error/i);
+      assert.match(log, /initial rule provider SKULL_OpenAI error/i);
+      assert.match(log, /initial rule provider SKULL_Claude error/i);
     });
     const resolver = new Resolver({timeout: 500, tries: 1});
     resolver.setServers(['127.0.0.1:' + dnsPort]);
-    for (const [host, result] of [['dns.probe.ai.google.dev', 4], ['dns.qoder.com', 3], ['dns.wise.com', 2], ['dns.router.lan', 5]]) {
+    for (const [host, result] of [['dns.probe.ai.google.dev', 4], ['dns.today.ai', 3], ['dns.qoder.com', 3], ['dns.wise.com', 2], ['dns.router.lan', 5]]) {
       await eventually('DNS ' + host, child, () => log, async () => {
         assert.deepEqual(await resolver.resolve4(host), ['127.0.0.' + result]);
       });
@@ -164,6 +174,9 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     setDirectAvailable();
     await request(endpoint + '/providers/rules/SKULL_CustomDirect', {method: 'PUT'});
     await checkRoute('next.example', /RuleSet\(SKULL_CustomDirect\) using DIRECT/);
+    await request(endpoint + '/providers/rules/SKULL_CustomProxy', {method: 'PUT'});
+    await checkRoute('new-proxy.example', /RuleSet\(SKULL_CustomProxy\) using REJECT/);
+    await checkRoute('fresh.today.ai', /DomainSuffix\(today\.ai\) using REJECT/);
   } finally {
     if (child) await stop(child, closed);
     for (const socket of sockets) socket.close();

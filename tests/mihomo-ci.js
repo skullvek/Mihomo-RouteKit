@@ -106,11 +106,7 @@ function assertSource(item, output) {
   if (item.providerProxy) assert.equal(output['proxy-providers'].p.proxy, item.providerProxy);
   if (item.providerDialer) assert.equal(output['proxy-providers'].p.override['dialer-proxy'], item.providerDialer);
   if (item.brokenNodeCycle) assert.ok(output.proxies.some(p => p['dialer-proxy'] === 'REJECT'));
-  if ('collisionEnabled' in item) {
-    assert.equal(output.proxies[0]['dialer-proxy'], 'g');
-    assert.equal(output.proxies[0].name, item.collisionEnabled ? '__SKULL_NODE__ChatGPT' : 'ChatGPT');
-    assert.equal(output['proxy-groups'].some(g => g.name === 'ChatGPT'), item.collisionEnabled);
-  }
+  if (item.subRules) assert.deepEqual(output['sub-rules'], item.subRules);
 }
 async function runtime(item, config, directory) {
   const port = await reservePort();
@@ -138,7 +134,7 @@ async function runtime(item, config, directory) {
     await eventually(item.label + ': controller ready', child, () => log, snapshot);
     const expected = {...item.members};
     if (item.label === 'fixture-direct-proxies') expected['全球手动'] = ['香港01', '美国02'];
-    if ('collisionEnabled' in item) expected.g = ['DIRECT'];
+
     if (item.label === 'file-fallback') {
       expected['日本自动'] = ['日本远端01'];
       expected['美国自动'] = ['美国远端01'];
@@ -190,10 +186,11 @@ async function main() {
   let remoteNodes = [node('香港备用')];
   let directAvailable = false;
   const server = http.createServer((req, res) => {
-    if (req.url === '/SKULL_Lan' || req.url === '/SKULL_CustomDirect') {
-      const available = req.url === '/SKULL_CustomDirect' && directAvailable;
+    if (['/SKULL_Lan', '/SKULL_CustomDirect', '/SKULL_CustomProxy', '/SKULL_OpenAI', '/SKULL_Claude'].includes(req.url)) {
+      const available = (req.url === '/SKULL_CustomDirect' || req.url === '/SKULL_CustomProxy') && directAvailable;
       res.writeHead(available ? 200 : 404, {'Content-Type': 'text/plain'});
-      res.end(available ? '+.wise.com\nnext.example\n' : 'unavailable\n');
+      res.end(!available ? 'unavailable\n' : req.url === '/SKULL_CustomProxy'
+        ? 'new-proxy.example\n' : '+.wise.com\nnext.example\n');
       return;
     }
     res.writeHead(200, {'Content-Type': 'application/json'});
@@ -204,7 +201,7 @@ async function main() {
     for (const [index, script] of SCRIPTS.entries()) {
       const all = ['direct-proxies', 'provider-only', 'mixed-provider', 'naming-conflict', 'dialer-loop']
         .map(name => ({label: 'fixture-' + name, input: fixture(name)}))
-        .concat(cases.filter(item => !item.unitOnly && (!item.bettboxOnly || index === 1)));
+        .concat(cases.filter(item => !item.unitOnly));
       for (const source of all) {
         const item = {...source, input: clone(source.input)};
         if (item.label === 'remote-fallback') {
@@ -218,7 +215,7 @@ async function main() {
         }
         const directory = path.join(artifacts, index + '-' + item.label);
         fs.mkdirSync(directory);
-        const output = execute(script, item.input, item.options);
+        const output = execute(script, item.input);
         assertSource(item, output); // A correct core member list cannot detect an already-rewritten dialer.
         fs.writeFileSync(path.join(directory, 'script-output.json'), JSON.stringify(output, null, 2));
         const config = fullConfig(output, directory, origin);

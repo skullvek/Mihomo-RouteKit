@@ -25,7 +25,6 @@ jobs:
       - name: Check JavaScript syntax
         run: |
           node --check Clash-Verge-Rev-mihomoScript.js
-          node --check Bettbox-mihomoScript.js
           node --check FlClash-mihomoScript.js
           for script in tests/*.js; do node --check "$script"; done
       - name: Validate behavior, references and rule files

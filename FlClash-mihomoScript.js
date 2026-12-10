@@ -1,5 +1,5 @@
 // FlClash 扩展脚本（Android / Windows / macOS / Linux）
-// Version: 2026.11.29-r1
+// Version: 2026.12.10-r1
 // 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；地区聚合（自动测速 + 手动节点，按订阅实际地区动态出现）。
 // 用法：新建脚本并粘贴全文；当前订阅 -> 扩展/覆写 -> 脚本，选中本脚本。
 // 在客户端使用规则模式，关闭 DNS 覆写及“追加系统 DNS”；TUN/VPN 由 FlClash 管理。
@@ -611,15 +611,27 @@ function main(config) {
     SKULL_CustomDirect: customDomainProvider("direct.list", [
       "+.wise.com", "+.transferwise.com", "+.wise.us", "+.wise.jobs", "+.wi.se", "+.16688.store"
     ]),
-    SKULL_CustomProxy: customDomainProvider("proxy.list"),
+    // 随脚本发布的代理补丁快照：无有效缓存且下载失败时仍可纠正已知误判。
+    // 此 payload 不是在线列表的并集；有效缓存/下载按 Mihomo 语义替换它。
+    SKULL_CustomProxy: customDomainProvider("proxy.list", [
+      "+.workbuddy.ai", "+.codebuddy.ai", "+.qoder.com", "+.qoder.sh",
+      "+.qwen.ai", "+.qwenlm.ai", "+.qwenlm.io", "+.z.ai",
+      "+.minimax.io", "+.moonshot.ai", "+.trae.ai", "+.traeapi.us",
+      "trae-api-sg.mchost.guru", "+.coze.com", "+.cozecdn.com", "+.larksuite.com",
+      "+.larksuitecdn.com", "+.larkoffice.com", "+.wps.com", "+.wpsoffice.com",
+      "+.voovmeeting.com", "+.klingai.com", "+.wetv.vip", "+.iq.com",
+      "+.bilibili.tv", "+.joox.com", "+.tiktokrow-cdn.com", "+.pikpakdrive.com",
+      "+.pikpak.me", "+.alibabacloud.com", "+.tencentcloud.com", "dashscope-intl.aliyuncs.com",
+      "dashscope-us.aliyuncs.com", "+.ap-southeast-1.maas.aliyuncs.com", "+.ap-northeast-1.maas.aliyuncs.com", "+.today.ai"
+    ]),
     SKULL_FakeIPFilter: customDomainProvider("fake-ip-filter.list"),
 
     SKULL_Lan: domainProvider("private.mrs", ["localhost", "+.lan", "+.local", "+.home.arpa"]),
     SKULL_China: domainProvider("cn.mrs"),
     SKULL_Foreign: domainProvider("geolocation-!cn.mrs"),
 
-    SKULL_OpenAI: domainProvider("openai.mrs"),
-    SKULL_Claude: domainProvider("anthropic.mrs"),
+    SKULL_OpenAI: domainProvider("openai.mrs", ["+.openai.com", "+.chatgpt.com"]),
+    SKULL_Claude: domainProvider("anthropic.mrs", ["+.anthropic.com", "+.claude.ai"]),
     SKULL_Gemini: domainProvider("google-gemini.mrs"),
 
     SKULL_Google: domainProvider("google.mrs"),
@@ -668,7 +680,7 @@ function main(config) {
     const reservedNames = new Set(reservedGroupNames);
     const newNames = new Set(activeGroupNames);
     const builtins = new Set(["DIRECT", "REJECT", "REJECT-DROP", "PASS", "PASS-RULE", "COMPATIBLE", "GLOBAL"]);
-    // 订阅里没有的地区组（以及 Bettbox 关闭「地区分组」后）不会出现在新配置里：
+    // 订阅里没有的地区组不会出现在新配置里：
     // 旧配置对它们的引用必须改指「国外流量」，否则内核会因悬空引用拒绝整份配置。
     const missingRegionNames = new Set();
     for (const region of REGION_DEFS) {
@@ -847,6 +859,53 @@ function main(config) {
     // 内核 RawNTP 里用于指定出站代理的字段名是 "dialer-proxy"，不存在 "ntp.proxy"。
     // 原脚本写成 "proxy" 导致这段检查从未生效，而真正需要保护的 dialer-proxy 反而不在范围内。
     rewrite(config.ntp, "dialer-proxy");
+    // Mihomo 会解析所有继承的子规则（不只是当前 listener 选中的），它们也是旧组依赖根。
+    const inherited = config["sub-rules"];
+    if (inherited != null) {
+      if (typeof inherited !== "object" || Array.isArray(inherited)) {
+        report("原配置的 sub-rules 非映射，已移除畸形字段");
+        delete config["sub-rules"];
+      } else {
+        // 字段位置与 Mihomo v1.19.33 ParseRulePayload 一致：逻辑/正则载荷可含逗号；
+        // 普通规则的出站后可跟参数（如 no-resolve / src）；SUB-RULE 引用子规则而非代理组。
+        const trailingTarget = new Set([
+          "NOT", "OR", "AND", "SUB-RULE", "DOMAIN-REGEX", "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX"
+        ]);
+        const trim = (value) => (value || "").replace(/^ +| +$/g, "");
+        const subRules = Object.create(null);
+        for (const [name, rules] of Object.entries(inherited)) {
+          if (!name) {
+            report("原配置的子规则名称为空，已跳过");
+            continue;
+          }
+          if (!Array.isArray(rules)) {
+            report(`子规则「${name}」不是数组，已回落 REJECT`);
+            subRules[name] = ["MATCH,REJECT"];
+            continue;
+          }
+          subRules[name] = rules.map((line, index) => {
+            const fields = typeof line === "string" ? line.split(",") : [];
+            const type = trim(fields[0]).toUpperCase();
+            const position = type === "MATCH" ? 1 : trailingTarget.has(type) ? fields.length - 1 : 2;
+            const target = trim(fields[position]);
+            if (!type || !target || (type !== "MATCH" && fields.length < 3)) {
+              report(`子规则「${name}」第 ${index + 1} 条缺少规则类型或目标，已回落 REJECT`);
+              return "MATCH,REJECT";
+            }
+            if (type === "SUB-RULE") {
+              if (Object.prototype.hasOwnProperty.call(inherited, target)) return line;
+              report(`子规则「${name}」第 ${index + 1} 条引用不存在的子规则「${target}」，已改为同条件 REJECT`);
+              return `AND,(${fields.slice(1, position).map(trim).join(",")}),REJECT`;
+            }
+            const resolved = resolve(target);
+            if (resolved === target) return line;
+            fields[position] = resolved;
+            return fields.join(",");
+          });
+        }
+        config["sub-rules"] = subRules;
+      }
+    }
     config["proxy-groups"].push(...retained);
 
     // 原始组引用参与内核拓扑排序，即便排除表达式未知，也必须切断纯组环。
@@ -936,9 +995,11 @@ function main(config) {
     "notebooklm.google", "notebooklm.google.com", "aistudio.google.com",
     "ai.google.dev", "generativelanguage.googleapis.com"
   ];
+  // 已明确要求代理的核心例外不依赖 HTTP provider，规则与 DNS 共用后缀清单。
+  const CRITICAL_PROXY_SUFFIXES = ["today.ai"];
   // 内核会跳过不支持 UDP 的出站，紧随其后的同条件规则负责拒绝。
   const requireProxy = (condition, group) => [`${condition},${group}`, `${condition},REJECT`];
-  // 优先级：LAN → AI → NTP 校时直连 → 自定义直连/代理补丁 → 特殊国际服务 → 中国域名 → 国外域名 → IP → MATCH
+  // 优先级：LAN → 进程 → AI / 核心代理 → NTP → 自定义直连/代理补丁 → 服务 → 中国域名 → 国外域名 → IP → MATCH
   // NotebookLM / Gemini 必须早于通用 Google。
   config.rules = [
     // LAN
@@ -954,6 +1015,7 @@ function main(config) {
     ...requireProxy("RULE-SET,SKULL_OpenAI", "ChatGPT"),
     ...requireProxy("RULE-SET,SKULL_Claude", "Claude"),
     ...requireProxy("RULE-SET,SKULL_Gemini", GEMINI_GROUP),
+    ...CRITICAL_PROXY_SUFFIXES.flatMap((domain) => requireProxy(`DOMAIN-SUFFIX,${domain}`, "国外流量")),
 
     // OPPO 等系统应用共用 NTP 校时；Fake-IP 排除只返回真实 IP，不决定出口。
     // 域名规则覆盖 pool 及其子域名；仅 UDP/123 直连，兼容其他校时服务器与 IP 请求。
@@ -1000,7 +1062,7 @@ function main(config) {
     "RULE-SET,SKULL_China,DIRECT",
 
     // 除上述特殊服务外，其余明确的国外域名统一交给“国外流量”
-    "RULE-SET,SKULL_Foreign,国外流量",
+    ...requireProxy("RULE-SET,SKULL_Foreign", "国外流量"),
 
     // IP 规则
     "RULE-SET,SKULL_LanIP,DIRECT,no-resolve",
@@ -1050,6 +1112,8 @@ function main(config) {
 
   const geminiDns = {};
   for (const domain of GEMINI_SUFFIXES) geminiDns[`+.${domain}`] = proxyDns(GEMINI_GROUP);
+  const criticalProxyDns = {};
+  for (const domain of CRITICAL_PROXY_SUFFIXES) criticalProxyDns[`+.${domain}`] = proxyDns("国外流量");
 
   config.dns = {
     enable: true,
@@ -1099,6 +1163,7 @@ function main(config) {
       "rule-set:SKULL_OpenAI": proxyDns("ChatGPT"),
       "rule-set:SKULL_Claude": proxyDns("Claude"),
       "rule-set:SKULL_Gemini": proxyDns(GEMINI_GROUP),
+      ...criticalProxyDns,
       // 校时使用国内解析，避免境外 DoH 为 pool.ntp.org 选择远端服务器。
       "+.pool.ntp.org": [...DOMESTIC_DNS],
       "rule-set:SKULL_CustomDirect": [...DOMESTIC_DNS],

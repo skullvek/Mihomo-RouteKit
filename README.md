@@ -2,12 +2,11 @@
 
 # Mihomo RouteKit
 
-**为 Clash Verge Rev、Bettbox 与 FlClash 提供一套可迁移、可控、面向 Mihomo 的统一分流脚本。**
+**仅为 Clash Verge Rev 与 FlClash 维护 Mihomo 分流脚本。**
 
 **换机场，不换代理组，不换分流习惯。**
 
 [![Clash Verge Rev](https://img.shields.io/badge/Clash%20Verge%20Rev-支持-2f81f7)](./Clash-Verge-Rev-mihomoScript.js)
-[![Bettbox](https://img.shields.io/badge/Bettbox%20Android-v1.18.8%2B-3ddc84)](./Bettbox-mihomoScript.js)
 [![FlClash](https://img.shields.io/badge/FlClash-支持-5b6ee1)](./FlClash-mihomoScript.js)
 [![Mihomo](https://img.shields.io/badge/内核-Mihomo-orange)](https://github.com/MetaCubeX/mihomo)
 [![Validate scripts](https://github.com/skullvek/Mihomo-RouteKit/actions/workflows/validate.yml/badge.svg)](https://github.com/skullvek/Mihomo-RouteKit/actions/workflows/validate.yml)
@@ -27,7 +26,7 @@
 
 本项目采用统一覆写思路：
 
-> **保留订阅中的 `proxies` / `proxy-providers`，重建主策略组、分流规则、Rule Providers 与 DNS；只有在节点或 provider 确实依赖旧策略组时，才保留必要依赖并自动隐藏。**
+> **保留订阅中的 `proxies` / `proxy-providers`，重建主策略组、主分流规则和 DNS，添加本项目的 Rule Providers。被引用的旧策略组及其传递依赖会保留并隐藏。**
 
 因此，只要新订阅能够正常提供节点，通常无需修改脚本，就可以继续使用同一套代理组结构和分流逻辑。
 
@@ -39,15 +38,14 @@
 | 基础分流 | `全球手动` / `自动选择` / `国外流量` / `漏网之鱼` 四个基础组；`国外流量` 首次默认 `全球手动`，`漏网之鱼` 默认落 `国外流量` |
 | AI 服务 | ChatGPT、Claude、Gemini / NotebookLM 独立分流，**不提供 `DIRECT` 路径**；三组首次默认 `全球手动` |
 | 常用国际服务 | Google、GitHub、X、YouTube、流媒体（Netflix / Disney+ / Prime Video / HBO Max / Spotify / TikTok）、Telegram、WhatsApp（域名 + Meta 网段 + 桌面进程全接管）、Microsoft、Apple 独立策略组；前七个组首次默认 `全球手动`，Microsoft / Apple 首次默认 `DIRECT` |
-| 游戏平台 | 三版均独立分流，首次默认 `DIRECT`；Bettbox 可通过可视化开关关闭 |
-| 地区节点 | 香港、澳门、台湾、新加坡、韩国、日本、美国、欧洲、其他地区；同时支持自动测速与手动选择，且**只给订阅里实际存在节点的地区建组** |
+| 游戏平台 | 两端均独立分流，首次默认 `DIRECT` |
+| 地区节点 | 香港、澳门、台湾、新加坡、韩国、日本、美国、欧洲、其他地区；节点清单完整时，仅为有节点的地区建组；支持自动测速与手动选择 |
 | 节点整理 | 过滤公告 / 流量提示等伪节点；内联节点按地区分桶、同地区保留订阅原顺序；欧洲与「其他地区」再按国家分组 |
 | Provider | 自动补齐缺失的 health-check 参数，同时尊重机场显式关闭的健康检查 |
 | DNS | 国内查询直连；默认国外查询经 `国外流量`；提供独立 `direct-nameserver` |
-| 兼容性 | 保留必要旧组依赖，按有效成员判环；不确定正则保守处理，非法 `use` 就地规范化 |
+| 兼容性 | 处理订阅子规则、节点和 provider 的旧组依赖；按有效成员判环，非法 `use` 就地规范化 |
 | 执行效率 | 节点改名/去重后只排序一次；地区单次分类；单次执行内复用编译正则；无节点 dialer 时跳过有效成员图（仍修复引用与纯组循环） |
-| Bettbox | v1.18.8+ 提供 14 个可视化覆写开关 |
-| TUN 管理 | Clash Verge Rev 仅补齐缺失的 TUN 默认项；Bettbox / FlClash 的 VPN / TUN 由 App 管理 |
+| TUN 管理 | Clash Verge Rev 仅补齐缺失的 TUN 默认项；FlClash 的 VPN / TUN 由 App 管理 |
 
 ## 快速开始
 
@@ -55,11 +53,10 @@
 
 | 客户端 | 平台 | 脚本版本 | 脚本 |
 | --- | --- | --- | --- |
-| **Clash Verge Rev** | Windows / macOS / Linux | `2026.11.29-r1` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
-| **Bettbox** | Android | `2026.11.29-r1` | [`Bettbox-mihomoScript.js`](./Bettbox-mihomoScript.js) |
-| **FlClash** | Android / Windows / macOS / Linux | `2026.11.29-r1` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
+| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.10-r1` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
+| **FlClash** | Android / Windows / macOS / Linux | `2026.12.10-r1` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
 
-> 三版脚本顶部版本标识当前统一为 `2026.11.29-r1`，并非每次补丁提交都修改版本标识。
+> 两份脚本顶部版本标识当前统一为 `2026.12.10-r1`，并非每次补丁提交都修改版本标识。
 >
 > 需要使用 **Mihomo 内核**，并支持 `include-all`、`exclude-type`、Rule Providers、`.mrs` 等相关特性。
 
@@ -71,17 +68,6 @@
 4. 将 [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) 全文复制进去并保存。
 5. 刷新订阅。
 6. 代理页出现 `全球手动`、`自动选择`、`国外流量`、`漏网之鱼`、服务组和地区聚合组，即表示脚本已执行。
-
-### Bettbox
-
-1. 正常导入机场订阅。
-2. 在脚本覆写入口新建 JavaScript 覆写。
-3. 将 [`Bettbox-mihomoScript.js`](./Bettbox-mihomoScript.js) 全文复制保存，并关联当前订阅。
-4. 刷新订阅。
-5. Bettbox v1.18.8+ 会读取脚本顶部声明的 14 个覆写开关。
-
-> [!WARNING]
-> 如果希望使用本脚本定义的完整 DNS 策略，请关闭 Bettbox 自带的 **DNS 覆写**。开启后，App 会在脚本执行之后重新生成 `dns` 配置，脚本中的 `nameserver-policy`、`direct-nameserver` 等设置将被覆盖。
 
 ### FlClash
 
@@ -104,7 +90,7 @@
 7. 在 **进阶配置 → 网络** 中关闭 **追加系统 DNS**；否则 FlClash 会在脚本之后把 `system://` 加入默认 `nameserver`，使国外域名也可能通过系统 DNS 查询。LAN 专用的 `system` policy 保留，服务于局域网解析。
 8. 代理页应显示 17 个固定主策略组（基础 / AI / 服务），外加订阅里实际存在节点的地区聚合组（最多 9 个），每个地区聚合组对应一个隐藏地区测速组；首次加载检查 Google、GitHub、X、YouTube、流媒体、Telegram、WhatsApp 是否选中 `全球手动`，Microsoft、Apple、游戏平台是否选中 `DIRECT`。若当前订阅已经保存过选择，客户端会优先恢复它。
 
-FlClash 不读取 Bettbox 的 14 个可视化开关，因此此版本固定启用全部服务组和地区组。TUN / Android VPN、运行模式、顶层 IPv6 与进程识别由客户端设置控制；没有完整 IPv6 代理链路时，在 App 中关闭 IPv6。桌面 TUN 的严格路由请在客户端中设置并检查最终配置。
+TUN / Android VPN、运行模式、顶层 IPv6 与进程识别由 FlClash 客户端设置控制；没有完整 IPv6 代理链路时，在 App 中关闭 IPv6。桌面 TUN 的严格路由请在客户端中设置并检查最终配置。
 
 脚本管理也可从 **进阶配置 → 脚本** 打开；导入后仍需完成第 5 步的订阅绑定。出现下载错误、配置格式提示或保存后不生效时，见下方[导入排查](#flclash-导入排查)。
 
@@ -114,7 +100,6 @@ FlClash 不读取 Bettbox 的 14 个可视化开关，因此此版本固定启�
 
 ```text
 https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/Clash-Verge-Rev-mihomoScript.js
-https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/Bettbox-mihomoScript.js
 https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/FlClash-mihomoScript.js
 ```
 
@@ -125,7 +110,6 @@ https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/FlClash-mihomoSc
 | 目录 / 文件 | 用途 | 日常使用时需要做什么 |
 | --- | --- | --- |
 | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) | 桌面端覆写入口 | 将全文放入 Clash Verge Rev 全局扩展脚本 |
-| [`Bettbox-mihomoScript.js`](./Bettbox-mihomoScript.js) | Android 端覆写入口 | 将全文放入 Bettbox 脚本覆写 |
 | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) | FlClash 多平台扩展入口 | 从脚本管理导入后，在机场订阅的「扩展 → 脚本」中选中 |
 | [`rules/`](./rules/) | 自维护的直连、代理与 Fake-IP 补丁 | Mihomo 自动下载；需要修正域名时编辑对应 `.list` 文件 |
 | [`.github/`](./.github/workflows/validate.yml) | GitHub Actions 自动验证配置 | 每次提交自动运行，无需导入客户端 |
@@ -140,7 +124,7 @@ https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/FlClash-mihomoSc
 - **确认某个域名应直连，但上游分类有误（或该服务会拦截 VPN / 机房出口，例如 Wise）：** 修改 [`rules/direct.list`](./rules/direct.list)。
 - **确认某个域名应代理，但上游分类遗漏：** 修改 [`rules/proxy.list`](./rules/proxy.list)。
 - **确认某个服务需要真实 IP 才能正常工作：** 修改 [`rules/fake-ip-filter.list`](./rules/fake-ip-filter.list)；这只排除 Fake-IP，不改变直连 / 代理去向。
-- **调整策略组、节点识别或 DNS 逻辑：** 修改对应 JS，并运行 [`自动验证`](#自动验证与维护)。共同逻辑的修改应同步到三端。
+- **调整策略组、节点识别或 DNS 逻辑：** 修改对应 JS，并交由[自动验证](#自动验证与维护)检查。共同逻辑的修改应同步到两端。
 
 域名补丁的[格式与优先级](#自维护补丁3-个)见下文。修改规则文件后，内核默认每 24 小时检查更新，也可在客户端手动更新规则集；修改 JS 后则需重新加载脚本并刷新对应覆写配置。
 
@@ -154,9 +138,9 @@ https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/FlClash-mihomoSc
 | ChatGPT / Claude / Gemini / NotebookLM | 对应 AI 组 | AI 组只提供代理路径；首次默认 `全球手动` |
 | Apple CN / Microsoft CN | `DIRECT` | 中国区规则优先于通用服务规则 |
 | Google / GitHub / X / YouTube / 流媒体 / Telegram / WhatsApp / Microsoft / Apple | 对应服务组 | 可手动选择自动、地区、具体节点或 `DIRECT`；前七个组首次默认 `全球手动`，Microsoft / Apple 首次默认 `DIRECT` |
-| WhatsApp 进程与 Meta 网段 | `WhatsApp` | 桌面端 `PROCESS-NAME` 与 `facebook.mrs` 的 Meta 网段规则都指向该组，排在所有域名组之前；Android 无进程匹配 |
-| 游戏平台 | `游戏平台` | 三版均覆盖 Steam / Epic / Battle.net / EA / Ubisoft / Riot / Xbox；首次默认 `DIRECT` |
-| 其他明确国外域名 | `国外流量` | 统一代理出口 |
+| WhatsApp 进程与 Meta 网段 | `WhatsApp` | 可识别时优先匹配桌面进程，仅 LAN 域名在前；`facebook.mrs` 的 Meta 网段规则在后面的 IP 阶段 |
+| 游戏平台 | `游戏平台` | 两端均覆盖 Steam / Epic / Battle.net / EA / Ubisoft / Riot / Xbox；首次默认 `DIRECT` |
+| 关键代理例外 / 其他明确国外域名 | `国外流量` | `today.ai` 及其子域有本地规则；匹配这些代理规则后，不支持 UDP 则拒绝 |
 | 无法分类的流量 | `漏网之鱼` | 默认走 `国外流量`，保留手动 `DIRECT` 兜底 |
 
 
@@ -165,31 +149,31 @@ https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/FlClash-mihomoSc
 
 ```mermaid
 flowchart TD
-    A[机场订阅] --> B[三端覆写脚本]
-    B --> C[策略组：17 固定 + 地区组]
-    B --> D[58 / 60 / 60 条路由规则]
-    E[38 个上游规则集] --> D
-    F[3 个自维护补丁] --> D
-    F --> G[Fake-IP 与 DNS 分流]
+    A["机场订阅"] --> B["两端覆写脚本"]
+    B --> C["策略组：17 固定 + 地区组"]
+    B --> D["61 / 63 条主分流规则"]
+    E["38 个上游规则集"] --> D
+    F["3 个自维护补丁"] --> D
+    F --> G["Fake-IP 与 DNS 分流"]
     E --> G
-    D --> H[最终 Mihomo 配置]
+    D --> H["最终 Mihomo 配置"]
     G --> H
     C --> H
 ```
 
-> 三版脚本固定定义 17 个主策略组（基础 4 + AI 3 + 服务 10），并为订阅里**实际存在节点**的每个地区各建 2 组（可见聚合组 + 隐藏自动组）：9 个地区都有节点时共 35 组，只有 1 个地区的机场只有 19 组。若订阅节点、provider、listener、tunnel、NTP 或 Rule Provider 仍引用旧策略组，脚本会额外保留必要旧组并设置为隐藏，因此最终组数可能更高。
+> 两份脚本固定定义 17 个主策略组（基础 4 + AI 3 + 服务 10），当节点清单可确认时，只为实际有节点的地区各建 2 组（可见聚合组 + 隐藏自动组）：9 个地区共 35 组，1 个地区共 19 组；无法枚举全部节点时保留所有地区。订阅节点、provider、listener、tunnel、NTP、Rule Provider 或子规则仍引用的旧组会额外保留并隐藏。
 
 ### 默认配置规模
 
-| 项目 | Clash Verge Rev | Bettbox（全部开关启用） | FlClash |
-| --- | ---: | ---: | ---: |
-| 脚本定义策略组 | **19–35**（按订阅地区数） | **19–35** | **19–35** |
-| 主界面可见组 | **17–26** | **17–26** | **17–26** |
-| 隐藏地区测速组 | **1–9** | **1–9** | **1–9** |
-| 分流规则 | **58** | **60** | **60** |
-| Rule Providers | **41** | **41** | **41** |
+| 项目 | Clash Verge Rev | FlClash |
+| --- | --- | --- |
+| 脚本定义策略组 | **19–35**（按订阅地区数） | **19–35** |
+| 主界面可见组 | **17–26** | **17–26** |
+| 隐藏地区测速组 | **1–9** | **1–9** |
+| 主分流规则 | **61** | **63** |
+| `SKULL_*` Rule Providers | **41** | **41** |
 
-订阅里没有节点的地区不会建组，Bettbox 关闭服务或地区开关后对应组也会减少，因此实际组数按上表的区间变化。
+上表按至少有一个地区节点的常见订阅计；可确认没有可用节点时仅保留固定组。
 
 ---
 
@@ -197,11 +181,11 @@ flowchart TD
 
 ### 结构总览
 
-![三端扩展脚本的策略组结构：扩展脚本 → 主界面最多 26 个策略组（基础 / AI / 国际服务 / 地区聚合，地区组按订阅实际地区出现），右侧为各组可选项说明](assets/proxy-groups.png)
+![两端扩展脚本的策略组结构：扩展脚本 → 主界面最多 26 个策略组（基础 / AI / 国际服务 / 地区聚合），右侧为各组可选项说明](assets/proxy-groups.png)
 
-> 三版脚本结构一致，图中顺序即主界面 01–26 的显示顺序；另有最多 9 个隐藏地区自动测速组未在图中。基础组 `国外流量`、`ChatGPT` / `Claude` / `Gemini / NotebookLM` 三个 AI 组与 Google / GitHub / X / YouTube / 流媒体 / Telegram / WhatsApp 七个服务组都通过 `default-selected: 全球手动` 首次默认选中 `全球手动`；`Microsoft` / `Apple` / `游戏平台` 通过 `default-selected: DIRECT` 首次默认直连。Bettbox 关闭某个服务开关后该组会被移除、相关规则回落到 `国外流量`；关闭「地区分组」则移除全部地区聚合组与对应的隐藏自动组。图中是 9 个地区全部有节点的情形；机场缺少某个地区的节点时该地区聚合组不会出现，主界面组数相应减少。
+> 两端策略组结构一致。图中是保留 9 个地区时的主界面顺序，另有 9 个隐藏地区测速组。`国外流量`、三个 AI 组及 Google / GitHub / X / YouTube / 流媒体 / Telegram / WhatsApp 首次默认 `全球手动`；`Microsoft` / `Apple` / `游戏平台` 首次默认 `DIRECT`。节点清单可确认时，无节点的地区不建组。
 
-### 主界面显示顺序（三版一致）
+### 主界面显示顺序（两端一致）
 
 | 顺序 | 策略组 |
 | --- | --- |
@@ -210,7 +194,7 @@ flowchart TD
 | 08–17 服务 | `Google` → `GitHub` → `X` → `YouTube` → `流媒体` → `Telegram` → `WhatsApp` → `Microsoft` → `Apple` → `游戏平台` |
 | 18+ 地区 | 按订阅实际地区依次出现：`香港聚合` → `澳门聚合` → `台湾聚合` → `新加坡聚合` → `韩国聚合` → `日本聚合` → `美国聚合` → `欧洲聚合` → `其他地区`；缺哪个地区就跳过哪一组 |
 
-每个出现的地区聚合组都带一个对应的隐藏地区自动测速组，数量随地区数变化（1–9）。Bettbox 关闭服务或「地区分组」开关后，相应组会从显示列表移除。上述顺序与「国外流量」的职责彼此独立：有专属规则的服务仍由各自策略组控制。
+每个出现的地区聚合组都带一个对应的隐藏地区自动测速组。有专属规则的服务仍由各自策略组控制。
 
 ### 基础组（4 个）
 
@@ -239,7 +223,7 @@ AI 组选项仅包含：
 各地区聚合组
 ```
 
-三个 AI 组通过 `default-selected: 全球手动` 首次默认选中 `全球手动`，与七个服务组的默认值一致；Clash Verge Rev / Bettbox 通过 `profile.store-selected` 保留已有选择，FlClash 由客户端自身保存并恢复。
+三个 AI 组通过 `default-selected: 全球手动` 首次默认选中 `全球手动`，与七个服务组的默认值一致；Clash Verge Rev 通过 `profile.store-selected` 保留已有选择，FlClash 由客户端自身保存并恢复。
 
 **不包含 `DIRECT`，也不引用任何可以再切换到 `DIRECT` 的上级策略组。** 这样可避免 AI 服务因持久化选择或上级组设置而间接直连。
 
@@ -255,13 +239,15 @@ AI 组选项仅包含：
 
 `Google` / `GitHub` / `X` / `YouTube` / `流媒体` / `Telegram` / `WhatsApp` 通过 `default-selected: 全球手动` 首次默认选中 `全球手动`；`Microsoft` 与 `Apple` 通过 `default-selected: DIRECT` 首次默认选中 `DIRECT`。
 
-`流媒体` 聚合 Netflix、Disney+、Prime Video、HBO Max（含 `max.com`）、Spotify、TikTok 六个规则集，Netflix 仍额外带一条 IP 规则；`WhatsApp` 分三层接管：`whatsapp.mrs` 的 11 条域名（`whatsapp.com` / `whatsapp.net` / `wa.me` 等）、`facebook.mrs` 的 123 条 Meta 网段（通话中继与 CDN，`no-resolve`）、以及桌面端两条 `PROCESS-NAME` 规则（`WhatsApp.exe` / `WhatsApp`）。进程规则排在所有域名组之前，因此 WhatsApp 进程访问 Google / Apple 等域名时也留在本组；Android 客户端不支持进程匹配，P2P 直连对端的 UDP 仍会落到 `漏网之鱼`。两者都不含中国区前置直连规则，Apple 相关域名仍由 `Apple` 组先接管。Clash Verge Rev / Bettbox 通过 `profile.store-selected` 保留已有选择；FlClash 由客户端自身保存并恢复。Apple 中国区、Microsoft 中国区由前置规则直接 `DIRECT`，不受这两个组的选择影响。
+`流媒体` 聚合 Netflix、Disney+、Prime Video、HBO Max（含 `max.com`）、Spotify、TikTok 六个规则集，Netflix 另有一条 IP 规则。
 
-### 游戏平台（三版均支持）
+**WhatsApp** 使用 `whatsapp.mrs` 域名、`facebook.mrs` 的 Meta 网段（通话中继与 CDN，`no-resolve`）和桌面端两条 `PROCESS-NAME` 规则（`WhatsApp.exe` / `WhatsApp`）。进程可识别时，进程规则仅次于 LAN 域名规则；无法识别时，按域名与 IP 分流，未知 P2P 对端可能落到 `漏网之鱼`。Apple 中国区、Microsoft 中国区由专门规则优先于相应服务组匹配。
 
-`游戏平台` 组覆盖 Steam、Epic Games、Battle.net（Blizzard）、EA、Ubisoft、Riot 和 Xbox 的域名规则。选项依次是全球手动、自动选择、各地区聚合组、`DIRECT`；通过 `default-selected: DIRECT` 保持首次使用默认直连。Clash Verge Rev / Bettbox 通过 `profile.store-selected` 保留已有选择；FlClash 由客户端自身保存并恢复。Bettbox 可单独关闭「游戏平台」开关，相关国际游戏规则会回落到 `国外流量`。
+### 游戏平台（两端均支持）
 
-三版均让 `category-games@cn` 和 `category-game-platforms-download@cn` 先于游戏平台规则直连，涵盖已收录的国内游戏域名及下载 CDN。此组依靠域名规则；未知下载域名或直连 IP 不保证命中，下载前可在客户端连接页面检查实际策略。
+`游戏平台` 组覆盖 Steam、Epic Games、Battle.net（Blizzard）、EA、Ubisoft、Riot 和 Xbox 的域名规则。选项依次是全球手动、自动选择、各地区聚合组、`DIRECT`，首次使用默认直连。Clash Verge Rev 通过 `profile.store-selected` 保留已有选择；FlClash 由客户端自身保存并恢复。
+
+两端均让 `category-games@cn` 和 `category-game-platforms-download@cn` 先于游戏平台规则直连，涵盖已收录的国内游戏域名及下载 CDN。此组依靠域名规则；未知下载域名或直连 IP 不保证命中，下载前可在客户端连接页面检查实际策略。
 
 ### 地区聚合组（1–9 个，可见）
 
@@ -301,7 +287,7 @@ AI 组选项仅包含：
 
 `香港自动` · `澳门自动` · `台湾自动` · `新加坡自动` · `韩国自动` · `日本自动` · `美国自动` · `欧洲自动` · `其他自动`
 
-这些组与可见的地区聚合组一一对应（出现几个聚合组就有几个自动组），全部设置 `hidden: true`，只供对应地区聚合组调用，不在 Clash Verge Rev / Bettbox / FlClash 主策略组列表中占用界面空间。
+这些组与可见的地区聚合组一一对应，全部设置 `hidden: true`，只供对应聚合组调用，不占用主策略组列表空间。
 
 ---
 
@@ -344,7 +330,7 @@ TG / Telegram 交流群、群组、频道标签（后接分隔符、账号或行
 Expire / Traffic Remaining / Website ...
 ```
 
-过滤规则刻意避免简单匹配“流量”两个字，以减少误伤“香港01｜不限流量”这类真实节点。新增 `USED: 12 GB` / `TOTAL: 100 GB` 和 `EMAIL:` / `Panel:` / `Channel:` / `Author:` / `工单：` 等明确标签；不单独过滤“机场”或普通节点名里的 `Panel` / `Channel`。`客服邮箱：…`、`节点不通请更新订阅`、`TG交流群 | @…`、`TG频道 | @…` 等明确提示也会被排除；`土耳其 | 三网优化`、`香港 TG 专线 01` 等真实线路仍保留。三版脚本共用一致的匹配表达式，覆盖内联节点和 provider 动态节点的策略组筛选。
+过滤规则刻意避免简单匹配“流量”两个字，以减少误伤“香港01｜不限流量”这类真实节点。新增 `USED: 12 GB` / `TOTAL: 100 GB` 和 `EMAIL:` / `Panel:` / `Channel:` / `Author:` / `工单：` 等明确标签；不单独过滤“机场”或普通节点名里的 `Panel` / `Channel`。`客服邮箱：…`、`节点不通请更新订阅`、`TG交流群 | @…`、`TG频道 | @…` 等明确提示也会被排除；`土耳其 | 三网优化`、`香港 TG 专线 01` 等真实线路仍保留。两端使用相同的匹配表达式，覆盖内联节点和 provider 动态节点的策略组筛选。
 
 ### 全球手动排序
 
@@ -379,7 +365,7 @@ Expire / Traffic Remaining / Website ...
 
 ## 分流规则
 
-Clash Verge Rev 有 **58 条**、Bettbox / FlClash 各有 **60 条**分流规则。内核按顺序匹配，处理 UDP 时会跳过不支持 UDP 的出站。
+Clash Verge Rev 有 **61 条**、FlClash 有 **63 条**主分流规则。内核按顺序匹配，处理 UDP 时会跳过不支持 UDP 的出站。
 
 | 阶段 | 内容 | 目标 | 条数 |
 | --- | --- | --- | ---: |
@@ -387,44 +373,37 @@ Clash Verge Rev 有 **58 条**、Bettbox / FlClash 各有 **60 条**分流规则
 | 进程 | `PROCESS-NAME`：`WhatsApp.exe` / `WhatsApp` | `WhatsApp` | 2 |
 | 2 | NotebookLM / AI Studio / Gemini API 域名后缀 | `Gemini / NotebookLM`，随后是同条件 `REJECT` | 10 |
 | 3 | `openai` / `anthropic` / `google-gemini` | 三个 AI 组，随后各有同条件 `REJECT` | 6 |
-| 校时（Bettbox / FlClash） | `pool.ntp.org` 及子域名 / UDP 目标端口 123 | `DIRECT` | 2 |
+| 核心代理例外 | `today.ai` 及其子域名，不依赖下载 | `国外流量`，随后是同条件 `REJECT` | 2 |
+| 校时（FlClash） | `pool.ntp.org` 及子域名 / UDP 目标端口 123 | `DIRECT` | 2 |
 | 补丁 | `SKULL_CustomDirect` / `SKULL_CustomProxy` | `DIRECT` / `国外流量`，代理补丁带同条件 `REJECT` | 3 |
 | 4 | `apple@cn` / `microsoft@cn` / 国内游戏平台与下载 CDN | `DIRECT` | 4 |
 | 5 | 七个平台域名规则 | `游戏平台` | 7 |
 | 6 | YouTube / Google / GitHub / Microsoft / Apple / Telegram / WhatsApp / X / Netflix / Disney+ / Prime Video / HBO Max / Spotify / TikTok | 对应服务组 | 14 |
 | 7 | `cn` 中国大陆域名 | `DIRECT` | 1 |
-| 8 | `geolocation-!cn` | `国外流量` | 1 |
+| 8 | `geolocation-!cn` | `国外流量`，随后是同条件 `REJECT` | 2 |
 | 9 | private / Google / Telegram / Twitter / 流媒体 / Meta IP | 对应目标，`no-resolve` | 6 |
 | 10 | China IP | `DIRECT`，允许解析 | 1 |
 | 末 | `MATCH` | `漏网之鱼` → `REJECT` | 2 |
-|  | **Clash Verge Rev / Bettbox / FlClash 合计** |  | **58 / 60 / 60** |
+|  | **Clash Verge Rev / FlClash 合计** |  | **61 / 63** |
 
 ### 关键优先级
 
-- LAN 与 AI 强制代理位于自定义补丁之前，防止直连补丁意外绕过 AI 代理约束
-- Bettbox / FlClash 在 AI 规则之后、通用服务和国外域名规则之前直连 `pool.ntp.org` 及子域名与 UDP/123；覆盖 OPPO 手机管家、云服务、健康、应用商店等应用共用的校时请求，不按应用包名整体放行
+- LAN、AI 和本地核心代理例外位于自定义补丁之前，普通直连补丁不能覆盖这些代理例外
+- FlClash 在 AI 和核心代理规则之后、通用服务规则之前直连 `pool.ntp.org` 及其子域与 UDP/123；只按域名和端口处理，不按应用包名整体放行
 - 自定义直连先于自定义代理，二者均优先于普通服务及 CN/Foreign 通用分类；CI 拒绝两个文件中的重叠规则
 - NotebookLM / Gemini 的域名后缀位于通用 Google 之前，DNS policy 也使用同一份后缀清单
-- AI 和代理补丁命中后，所选出口若不支持 UDP，对应流量会被拒绝。未分类流量先按 `漏网之鱼` 的选择处理，内核跳过该组后由最后一条 `MATCH,REJECT` 接管
+- AI、核心代理例外、代理补丁和 `geolocation-!cn` 命中后，所选出口若不支持 UDP，对应流量会被拒绝，不再降到中国 IP 或兜底直连。未分类流量仍按 `漏网之鱼` 选择处理，跳过该组后由最后一条 `MATCH,REJECT` 接管
 - `apple@cn` 位于通用 Apple 之前
 - `microsoft@cn` 位于通用 Microsoft 之前
-- 三版的国内游戏域名及下载 CDN 均位于七个平台的通用规则之前；Xbox 位于通用 Microsoft 之前
+- 国内游戏域名及下载 CDN 均位于七个平台的通用规则之前；Xbox 位于通用 Microsoft 之前
 - 中国域名位于 `geolocation-!cn` 之前
 - 中国 IP 作为未知域名的最终国内兜底，并允许触发解析
-
-### Bettbox 开关回落
-
-Bettbox 中关闭某个服务开关后：
-
-- 对应策略组从最终配置中移除
-- 原本指向该组的域名 / IP 规则自动改为 `国外流量`
-- Apple 中国区 / Microsoft 中国区及国内游戏和下载 CDN 规则仍保持 `DIRECT`
 
 ---
 
 ## Rule Providers
 
-三版均定义 **41 个** `SKULL_*` Rule Providers：38 个来自 [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)，使用 `.mrs` 格式并通过 jsDelivr 拉取；另有 3 个本仓库维护的 `domain/text` 补丁集，通过 GitHub Raw 拉取。全部经 `国外流量` 下载，默认更新间隔 `86400s`。
+两端均定义 **41 个** `SKULL_*` Rule Providers：38 个来自 [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)，使用 `.mrs` 格式并通过 jsDelivr 拉取；另有 3 个本仓库维护的 `domain/text` 补丁集，通过 GitHub Raw 拉取。全部经 `国外流量` 下载，默认更新间隔 `86400s`。
 
 ### 自维护补丁（3 个）
 
@@ -446,12 +425,12 @@ api.example.net
 
 `CustomDirect` / `CustomProxy` 同时接入 DNS policy，分别使用国内 DoH 直连和境外 DoH 经 `国外流量`，并先于通用 CN 分类；AI DNS 仍优先跟随对应 AI 组。
 
-补丁内容更新只需修改 `rules/*.list`，等待内核下一轮更新或在客户端手动更新规则集。无可用缓存且下载失败时，脚本内置少量基础 LAN 域名，以及 Wise 和 `16688.store` 的直连条目。规则集成功加载后以下载内容为准。变更这些内置域名时需同步脚本和对应规则文件。
+普通补丁更新只需修改 `rules/*.list`，等待内核更新或手动刷新规则集。无有效缓存且下载失败时，脚本自带基础 LAN 域名、Wise 和 `16688.store` 的直连条目、发布时的代理补丁快照以及 OpenAI / Claude 的核心域名。有效缓存或成功下载会**替换**该 provider 的内置快照，不与之合并；脚本发布后新加到热更新列表的条目不自动进入内置快照。`today.ai` 及其子域另有本地规则和 DNS policy，不受缓存或补丁内容变化影响。
 
 > [!IMPORTANT]
-> **仓库地址迁移：** 三版脚本的 `CUSTOM_RULE_BASE`、README 安装链接及校验断言均指向 `skullvek/Mihomo-RouteKit`。使用旧版脚本的用户请更新脚本并重新应用配置，再更新规则集；只更新订阅或 README 不会改写已导入脚本中的下载地址。
+> **仓库地址迁移：** 两份脚本及安装链接均指向 `skullvek/Mihomo-RouteKit`。使用旧版的用户请更新脚本并重新应用配置，再更新规则集；只更新订阅不会改写已导入脚本的下载地址。
 
-**国际服务直连修复（2026-10-22）：** 部分域名既被上游 CN 分类收录，又属于国际服务；另有 Qoder、MiniMax、Moonshot、TikTok/PikPak 关联域名同时存在于 CN 和 Foreign 集合。由于 CN 规则在前，这些域名原本会提前直连。现在由 `SKULL_CustomProxy` 优先接管，业务流量与 DNS 均经 `国外流量`，三版保持相同策略。
+部分国际服务域名被 CN 分类收录，另有 Qoder、MiniMax、Moonshot、TikTok/PikPak 关联域名曾同时出现在 CN 和 Foreign 集合中。`SKULL_CustomProxy` 优先于 CN 分类接管这些例外，业务和 DNS 都经 `国外流量`。
 
 | 范围 | 代理补丁覆盖 |
 | --- | --- |
@@ -462,14 +441,15 @@ api.example.net
 | 创作 / 影音 | `klingai.com`、`wetv.vip`、`iq.com`、`bilibili.tv`、`joox.com` |
 | 关联资源 | `tiktokrow-cdn.com`、`pikpakdrive.com`、`pikpak.me` |
 | 国际云 | `alibabacloud.com`、`tencentcloud.com`；精确主机 `dashscope-intl.aliyuncs.com` / `dashscope-us.aliyuncs.com`；新加坡 / 东京业务空间的 `ap-southeast-1.maas.aliyuncs.com` / `ap-northeast-1.maas.aliyuncs.com` 子域 |
+| Today AI | `today.ai` 及子域；本地规则优先，列表条目保留供旧版脚本更新使用 |
 
 补丁不整体代理 `mchost.guru`、`aliyuncs.com`、`tencentcloudapi.com` 等共享父域；`workbuddy.cn`、`copilot.tencent.com`、`qoder.cn`、`trae.com.cn`、`coze.cn`、`chatglm.cn`、`bigmodel.cn`、`minimaxi.com`、`moonshot.cn`、`wps.cn` 及北京地域百炼接口继续按正常规则处理。可灵的国内 / 全球页面若共用 `klingai.com` 下的同一主机，也会一起经代理；域名规则不能按 URL 路径区分版本。新增资源域名是对已筛查范围的例外，不代表完整覆盖每个应用将来使用的全部 CDN。
 
-**客户端更新：** 更新三版对应脚本至 `2026.10.22-r2` 并重新应用配置，再在规则集页面更新 `SKULL_CustomProxy`，确认下载成功后断开旧连接并重试。预期连接记录显示 `RuleSet(SKULL_CustomProxy) → 国外流量`；若仍为 `SKULL_China → DIRECT`，检查当前生效配置、规则缓存及下载 URL。已有旧脚本仅更新补丁也可获得这些域名修复，但仍建议迁移至新仓库地址。
+**客户端更新：** 更新对应脚本并重新应用配置，再刷新 `SKULL_CustomProxy`。普通例外的连接应显示 `RuleSet(SKULL_CustomProxy) → 国外流量`；`today.ai` 会优先命中本地后缀规则。若仍走 `SKULL_China → DIRECT`，检查生效脚本、规则缓存和下载地址。
 
 如将脚本迁移到其他仓库，也应同时发布规则文件并修改对应 JS 中的 `CUSTOM_RULE_BASE`；只复制 JS 不会自动改为读取新位置的补丁。
 
-### 上游域名规则（三版均为 31 个）
+### 上游域名规则（两端均为 31 个）
 
 ```text
 private
@@ -529,7 +509,7 @@ facebook
 
 ## DNS 设计
 
-三版脚本均采用：
+两份脚本均采用：
 
 ```yaml
 enable: true
@@ -549,13 +529,14 @@ fake-ip-filter-mode: blacklist
 | 默认 / 国外域名 | Cloudflare DoH / Google DoH | `#国外流量` |
 | LAN / 私有域名 | 系统 DNS | `system` |
 | 中国域名 / 自定义直连 / Apple CN / Microsoft CN | AliDNS DoH / DNSPod DoH | `#DIRECT` |
-| `pool.ntp.org` 及子域名（Bettbox / FlClash） | AliDNS DoH / DNSPod DoH | `#DIRECT` |
+| `pool.ntp.org` 及子域名（FlClash） | AliDNS DoH / DNSPod DoH | `#DIRECT` |
+| 本地核心代理后缀（`today.ai` 及子域） | Cloudflare DoH / Google DoH | `#国外流量` |
 | 自定义代理 | Cloudflare DoH / Google DoH | `#国外流量` |
-| 国内游戏与下载 CDN（三版） | AliDNS DoH / DNSPod DoH | `#DIRECT` |
+| 国内游戏与下载 CDN | AliDNS DoH / DNSPod DoH | `#DIRECT` |
 | `direct-nameserver` | AliDNS DoH / DNSPod DoH | `DIRECT` |
 | 代理节点域名 | AliDNS DoH / DNSPod DoH | `DIRECT` |
 
-三版均为国内游戏与下载 CDN 设置前置直连规则及专门的国内 DoH policy；排查游戏更新时，可同时检查连接策略与 DNS 查询出口。
+两端均为国内游戏与下载 CDN 设置前置直连规则及国内 DoH policy。普通服务组的流量出口和 DNS 出口可以不同：例如某个域名先命中服务组，但解析时也属于 CN，仍会优先使用国内 DoH。
 
 设计目的：
 
@@ -564,16 +545,13 @@ fake-ip-filter-mode: blacklist
 - 用户将普通国际服务手动切到 `DIRECT` 时，可使用独立 `direct-nameserver`，避免仍依赖境外代理 DNS
 - 代理服务器域名独立解析，避免 `nameserver → 国外流量 → 节点域名解析` 形成循环依赖
 
-> [!WARNING]
-> **Bettbox 请关闭 App 内的「DNS 覆写」后再使用本节策略。** Bettbox 会在脚本执行后继续应用客户端设置；一旦开启 DNS 覆写，整段 `dns` 会被客户端重新生成，脚本中的 `nameserver-policy`、`direct-nameserver` 等设置将不再生效。
-
-FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 DNS”；保留脚本生成的 `dns.enable: true`。旧版有 DNS 总覆写开关时关闭该覆写开关，详见[快速开始](#flclash)。三版均使用 `direct-nameserver-follow-policy: true`，让 LAN 等明确 policy 继续控制直连解析（内网主机名只走系统 DNS）；未命中 policy 的直连域名仍回落 `direct-nameserver`（国内 DoH），国内解析路径不变。
+FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 DNS”；保留脚本生成的 `dns.enable: true`。旧版有 DNS 总覆写开关时关闭该覆写开关，详见[快速开始](#flclash)。两端均使用 `direct-nameserver-follow-policy: true`，让 LAN 等明确 policy 控制直连解析；未命中 policy 时回落 `direct-nameserver`（国内 DoH）。
 
 ### Fake-IP Filter
 
-三版均合并 `rule-set:SKULL_FakeIPFilter`、订阅中兼容的 blacklist 和脚本固定排除项，去重后输出。订阅原为 whitelist / rule 模式时不继承其列表，避免把不同语义直接套入 blacklist。
+两端均合并 `rule-set:SKULL_FakeIPFilter`、订阅中兼容的 blacklist 和脚本固定排除项，去重后输出。订阅原为 whitelist / rule 模式时不继承其列表，避免把不同语义直接套入 blacklist。
 
-三版脚本均内置局域网、时间同步、QQ 登录和 Windows 网络检测的基础排除项。远端补丁初始含 `+.pool.ntp.org`、`+.msftconnecttest.com`、`+.msftncsi.com`，可独立追加兼容域名。远端更新失败不会移除脚本本地基础项。排除 Fake-IP 后，连接仍按路由规则选择出口。
+两份脚本均内置局域网、时间同步、QQ 登录和 Windows 网络检测的基础排除项。远端补丁初始含 `+.pool.ntp.org`、`+.msftconnecttest.com`、`+.msftncsi.com`，可独立追加兼容域名。远端更新失败不会移除脚本本地基础项。排除 Fake-IP 后，连接仍按路由规则选择出口。
 
 ---
 
@@ -587,8 +565,11 @@ FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 D
 - listeners
 - tunnels
 - NTP 的 `dialer-proxy`
+- 继承的 `sub-rules` 中的出站目标，包括暂未被任何入站使用的子规则
 
 只有真正被引用的旧组及其传递依赖会被保留，并统一设置 `hidden: true`。
+
+订阅中 `listeners` 的 `rule` 仍指向原子规则，`SUB-RULE` 的目标仍是子规则名称。脚本只替换子规则中的出站目标，不改变有效规则的条件或参数。主分流的优先级和代理保护规则不自动覆盖这些专用链。
 
 若旧组名称与脚本主组重名，会使用 `__SKULL_DEP__...` 形式生成隐藏别名，避免覆盖脚本主策略组。
 
@@ -607,61 +588,25 @@ FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 D
 > [!NOTE]
 > 客户端在脚本执行失败时可能中止或放弃本次覆写，因此脚本优先采用“就地降级 + 日志告警”，而不是直接抛错。对于无法安全解析的依赖，降级目标使用 `REJECT` 而不是 `DIRECT`，避免未知流量意外直连。
 
-降级原因通过 `console.error` 写入客户端日志（Bettbox / FlClash / Clash Verge Rev 日志），末尾另有一行 `共 N 处异常已按降级策略处理` 汇总。
-
----
-
-## Bettbox 可视化覆写开关
-
-Bettbox v1.18.8+ 读取：
-
-- `ruleOptionsEnable`
-- `serviceConfigs`
-
-共 14 个开关：
-
-```text
-ChatGPT
-Claude
-Gemini / NotebookLM
-Google
-GitHub
-Microsoft
-Apple
-Telegram
-X
-YouTube
-流媒体
-WhatsApp
-游戏平台
-地区分组
-```
-
-| 操作 | 结果 |
-| --- | --- |
-| 关闭某服务 | 删除对应服务组，相关规则回落 `国外流量` |
-| 关闭 `地区分组` | 删除全部地区聚合组与对应的隐藏自动测速组，并把其他组里指向它们的引用改指 `国外流量` |
-| 保持默认 | 与 Clash Verge Rev 使用相同的策略组顺序和基本分流逻辑，游戏平台组首次默认 `DIRECT` |
+降级原因通过 `console.error` 写入客户端日志，末尾另有一行异常汇总。
 
 ---
 
 ## 客户端差异
 
-| 项目 | Clash Verge Rev | Bettbox | FlClash |
-| --- | --- | --- | --- |
-| 核心策略组 / 规则 / Rule Providers | 19–35 / 48 / 41 | 默认 19–35 / 50 / 41，组可被开关裁剪 | 19–35 / 50 / 41 |
-| 地区自动测速组 | 1–9 个，全部隐藏 | 1–9 个，全部隐藏 | 1–9 个，全部隐藏 |
-| 自动测速间隔 | 600s | 600s | 600s |
-| 节点排序 | 地区分桶 + 订阅原顺序，纯 JS | 同一套纯 JS，兼容 QuickJS | 同 Bettbox，兼容 QuickJS |
-| provider 引用 | `use: providerNames` | `use: providerNames` | `use: providerNames` |
-| 可视化开关 | 无 | 14 个 | 无，固定启用全部组 |
-| `find-process-mode` | 写入 `strict` | 写入 `off`，App 最终覆盖 | 不写入，以 App 为准 |
-| 顶层 `ipv6` | 不强制覆盖 | 写入 `false`，App 最终覆盖 | 不写入，以 App 为准 |
-| TUN | 为缺失项补默认值，不强制开启 | 不覆写 `config.tun` | 不覆写 `config.tun`，App 管理 |
-| Fake-IP Filter | 补丁 + blacklist + 基础项 + Windows 检测 | 补丁 + blacklist + 基础项 | 同 Clash Verge Rev |
-| 系统校时直连 | 按原有域名 / IP 规则 | pool 域名与 UDP/123 直连，pool 使用国内 DoH | 同 Bettbox |
-| 选择持久化 | `profile.store-selected` | `profile.store-selected` | App 保存并恢复选择，客户端设 `store-selected: false` |
-| 自维护补丁 URL | 当前 `skullvek` 路径 | 当前 `skullvek` 路径 | 当前 `skullvek` 路径 |
+| 项目 | Clash Verge Rev | FlClash |
+| --- | --- | --- |
+| 固定组 + 地区组 / 主规则 / `SKULL_*` Rule Providers | 17–35 / 61 / 41 | 17–35 / 63 / 41 |
+| 地区自动测速组 | 0–9 个，全部隐藏 | 同 Clash Verge Rev |
+| 自动测速间隔 | 600s | 600s |
+| 节点排序 | 地区分桶 + 订阅原顺序 | 同一套逻辑，兼容 QuickJS |
+| provider 引用 | `use: providerNames` | `use: providerNames` |
+| `find-process-mode` | 写入 `strict` | 不写入，以 App 为准 |
+| 顶层 `ipv6` | 不强制覆盖 | 不强制覆盖 |
+| TUN | 为缺失项补默认值，不强制开启 | 不覆写 `config.tun`，App 管理 |
+| Fake-IP Filter | 补丁 + blacklist + 基础项 + Windows 检测 | 同 Clash Verge Rev |
+| 系统校时直连 | 不追加专门规则 | pool 域名与 UDP/123 直连，pool 使用国内 DoH |
+| 选择持久化 | `profile.store-selected` | App 保存并恢复选择 |
 
 客户端会在脚本执行之后继续应用自身设置，最终生效值应结合 App 和订阅覆写检查。
 
@@ -701,23 +646,6 @@ dns-hijack:
 
 **TUN 模式下的 DNS 泄露排查：** 若开启 TUN 后 DNS 检测仍显示意外的本地解析器，先检查 Clash Verge Rev 的「TUN 模式 / 严格路由」选项及**最终生效配置**中的 `tun.strict-route`、`tun.auto-route`、`tun.dns-hijack`。当客户端明确写入 `strict-route: false` 时，脚本中的默认 `true` 不会替用户覆盖它。在 Windows 上开启严格路由有助于限制 DNS 请求绕过 TUN，但结果仍可能受到浏览器安全 DNS（DoH）、IPv6、操作系统及其他网络软件影响，不能据此承诺绝对无 DNS 泄露。
 
-### Bettbox
-
-```yaml
-mode: rule
-ipv6: false
-unified-delay: true
-tcp-concurrent: true
-find-process-mode: off
-profile:
-  store-selected: true
-  store-fake-ip: true
-```
-
-> **Bettbox 会在脚本执行后再次应用 App 内设置。** 因此 `mode`、顶层 `ipv6`、`unified-delay`、`tcp-concurrent`、`find-process-mode` 的最终值以 Bettbox 设置为准；`profile.store-selected` / `store-fake-ip` 可由脚本保留。
-
-Android 的 TUN / VPN 生命周期交由 Bettbox 自身管理，因此脚本不修改 `config.tun`（客户端同样会无条件写入 TUN 的全部字段，脚本写了也无效）。
-
 ### FlClash
 
 脚本不写入 `mode`、顶层 `ipv6`、`unified-delay`、`tcp-concurrent`、`find-process-mode` 或 `tun`，保留订阅已有值，由 FlClash 在后处理阶段应用客户端设置。脚本启用 DNS 并设置 DNS 层 `ipv6: false`，不代表系统 IPv6 / VPN 路由也已关闭。
@@ -747,17 +675,7 @@ ChatGPT → 美国聚合
 
 ### 国内流量
 
-LAN、中国大陆域名、中国区 Apple、中国区 Microsoft、三版中已收录的国内游戏域名与下载 CDN，以及最终命中的中国 IP 均直接 `DIRECT`，不会经过可手动切换的代理组。
-
-### Bettbox 关闭流媒体分流
-
-关闭 `流媒体` 开关后：
-
-```text
-流媒体 组删除
-Netflix / Disney+ / Prime Video / HBO Max / Spotify / TikTok 域名规则 → 国外流量
-Netflix IP 规则 → 国外流量
-```
+LAN、中国大陆域名、中国区 Apple、中国区 Microsoft、已收录的国内游戏域名与下载 CDN，以及最终命中的中国 IP 均直接 `DIRECT`，不会经过可手动切换的代理组。
 
 ### 更换机场
 
@@ -790,7 +708,7 @@ Raw 下载错误与配置格式校验是不同环节。若已出现「此文件�
 <details>
 <summary><b>为什么最终策略组数量超过脚本定义数量？</b></summary>
 
-三版脚本固定定义 17 个主策略组，并按订阅实际存在的地区追加地区聚合组（1–9 个，另加同样数量的隐藏自动组），全地区机场共 35 组。若原订阅中的节点、provider、listener、tunnel、NTP 或 Rule Provider 引用了旧策略组，脚本会额外保留必要依赖并隐藏，因此最终数量可能增加。
+两份脚本固定定义 17 个主策略组，外加地区聚合组与同样数量的隐藏自动组，全部地区保留时共 35 组。若订阅还引用了旧策略组（包括子规则中的出站目标），必要的旧组会额外保留并隐藏。
 
 </details>
 
@@ -811,25 +729,19 @@ JavaScript 排序只能直接处理 `config.proxies` 中已经展开的节点。
 <details>
 <summary><b>规则集首次加载失败怎么办？</b></summary>
 
-上游 Rule Providers 通过 jsDelivr 获取 `.mrs` 文件，自维护补丁通过 GitHub Raw 获取 `.list` 文件。首次下载失败时，基本 LAN 域名、Wise 和 `16688.store` 仍按内置条目直连。其余缺失规则集会跳过匹配。恢复连接后可在客户端手动更新规则集。
+无有效缓存又下载失败时，有内置条目的规则集会使用它们；没有内置条目的规则集不参与匹配。`today.ai` 不依赖这些规则集。恢复连接后可在客户端手动更新规则集。
 
 </details>
 
 <details>
 <summary><b>规则集提示体积超限，或者担心上游内容变化？</b></summary>
 
-三版脚本都为每个 Rule Provider 设置了 `size-limit`（16 MiB）。超过该体积的响应会被内核拒绝加载，相关流量回落到后续规则——正常 `.mrs` 文件远小于此值，触发通常意味着上游异常或响应被中间设备替换。
+两份脚本都为项目定义的 Rule Provider 设置了 `size-limit`（16 MiB）。超限的响应会被内核拒绝加载；规则继续使用此前的有效缓存或内置快照（如有）。
 
 另外，规则集 URL 指向 `meta-rules-dat` 的 **`@meta` 可变分支**，上游改动会在下一个 `interval`（86400s）到期时静默生效。需要确定性时，把脚本里的 `RULESET_REF` 改成固定 tag 或 commit SHA 即可——**改完必须清空一次规则集缓存**，否则会继续使用已下载的旧文件。
 
 </details>
 
-<details>
-<summary><b>Bettbox 开关修改后为什么没有立即变化？</b></summary>
-
-覆写脚本需要重新执行。修改开关后刷新对应订阅/配置，再检查最终生成的策略组和规则。
-
-</details>
 
 <details>
 <summary><b>为什么 Clash Verge Rev 开启 TUN 后仍可能发生 DNS 泄露，打开严格路由又恢复正常？</b></summary>
@@ -847,16 +759,16 @@ DNS 检测出现国内 DNS **不一定**代表泄露：本项目有意让国内�
 </details>
 
 <details>
-<summary><b>为什么 Bettbox 中部分 OPPO 系统应用仍显示使用代理？</b></summary>
+<summary><b>为什么 FlClash 中部分 Android 系统应用仍显示使用代理？</b></summary>
 
-Bettbox 当前只对 `pool.ntp.org`（含子域名）和 UDP 目标端口 123 的校时流量增加前置直连，不会按「手机管家」「云服务」「健康」「应用商店」等应用名称或包名整体直连。其他连接仍按域名、IP 与通用分流规则判定；如存在误判，应根据脱敏后的目标域名、连接规则和日志排查，避免大范围直连绕过必要的代理约束。
+FlClash 只为 `pool.ntp.org`（含子域名）和 UDP 目标端口 123 增加前置直连，不按系统应用名称或包名整体放行。其他连接仍按通用规则处理；若有误判，请用脱敏后的目标域名与命中规则排查。
 
 </details>
 
 <details>
 <summary><b>IPv6 为什么被关闭？</b></summary>
 
-DNS 层三版均设置 `ipv6: false`；Bettbox 另外写入顶层 `ipv6: false`，但最终受 App 设置控制；FlClash 的顶层 IPv6 完全由 App 控制。这是为了避免在无完整 IPv6 代理/路由能力的网络中返回不可用 AAAA 结果。
+两端都设置 DNS 层 `ipv6: false`，避免向不具备完整 IPv6 代理或路由能力的网络返回不可用的 AAAA 结果。脚本不关闭系统 IPv6；顶层设置由客户端和订阅控制。
 
 </details>
 
@@ -866,10 +778,10 @@ DNS 层三版均设置 `ipv6: false`；Bettbox 另外写入顶层 `ipv6: false`�
 
 GitHub Actions 在 push、pull request 和手动触发时运行：
 
-- 三份 JS 的语法检查，以及合成订阅中的内联节点、provider-only、混合、重名、旧组依赖与拨号循环场景
+- 两份 JS 的语法检查，以及合成订阅中的内联节点、provider-only、混合、重名、旧组依赖与拨号循环场景
 - Rule Provider / 策略组 / DNS 引用完整性、下载 URL 结构与本仓库文件映射、规则文件格式及冲突；国际服务域名覆盖、共享父域与国内版的排除边界
-- AI 与国外流量的代理约束（`国外流量` 不得含 `DIRECT` 且默认 `全球手动`）、Microsoft / Apple / 游戏平台的 `default-selected: DIRECT`、漏网之鱼默认出口和三端一致性
-- Bettbox 的 14 个单独开关、全部关闭及同名节点碰撞场景；FlClash 的客户端字段保留、NTP、当前仓库补丁与跨端规则一致性；七项审计复现与真实循环正向对照，真实 QuickJS 与 Node 对拍
+- AI 与国外流量的代理约束、普通服务的可选出口、各组默认选择和两端一致性
+- 远端无缓存时的本地代理保护、规则集刷新、国外 UDP 不回落中国 IP、订阅子规则的依赖、FlClash 客户端字段与校时规则；真实 QuickJS 与 Node 对拍
 - 固定 Mihomo v1.19.33 Linux amd64：5 份既有合成 fixture 及修复用例逐端输出完整配置，保留规则与 DNS 引用、用本地合成规则文件替换远端下载，`-t` 同时检查退出码及 `test is successful` 日志
 - 性能门禁：以固定优化前提交为基线，严格对比完整配置和有序诊断（新 VM / 复用 VM）；1000 节点静态、inline 和链式拨号负载的动态 `RegExp` 构造次数有上限；同 runner 预热后交替测量 9 次中位数，上传 `routekit-performance` 数据，不把网络延迟或带宽算作提速
 - 隔离运行态 `/proxies` 校验排除成员、类型/Unicode、provider 改名过滤/类型排除、HTTP fallback 更新后的日本/美国成员与畸形 `use`；另行断言脚本输出 dialer，避免仅检查成员遗漏误切
@@ -878,7 +790,6 @@ GitHub Actions 在 push、pull request 和手动触发时运行：
 
 ```bash
 node --check Clash-Verge-Rev-mihomoScript.js
-node --check Bettbox-mihomoScript.js
 node --check FlClash-mihomoScript.js
 node --test tests/validate.js tests/repair.test.js
 node tests/performance-ci.js

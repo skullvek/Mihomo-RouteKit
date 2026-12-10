@@ -3,28 +3,27 @@
 本文件是给在本仓库里动手的代理 / 自动化看的操作手册。人类用户看 [README.md](./README.md)；**先读完本文件再改代码**。本地修改源码，测试、构建与真实内核验证交给云端 CI；提交与发布按第 6、7 节执行，结果必须读取实际 CI 记录。
 
 - 仓库：`skullvek/Mihomo-RouteKit`
-- 内容：三份 Mihomo 覆写脚本 + 自维护规则补丁 + 回归测试 + 文档
+- 内容：仅维护 Clash Verge Rev、FlClash 两份 Mihomo 覆写脚本，以及共用规则补丁、回归测试和文档。CI、下载入口和维护文档均只覆盖这两端。
 - 定位：**只提供覆写脚本，不提供节点、订阅或任何网络接入服务**
 
 ## 1. 一句话架构
 
-脚本保留订阅里的 `proxies` / `proxy-providers`，**重建**主策略组、分流规则、Rule Providers 和整段 DNS。因此换机场通常不用改脚本。
+脚本保留订阅里的 `proxies` / `proxy-providers`，**重建**主策略组、主分流规则和整段 DNS，并合并本项目的 Rule Providers。保留 `sub-rules` 并解析其出站依赖。因此换机场通常不用改脚本。
 
-每次执行产出：**17 个固定主策略组 + 每个「订阅里真的有节点」的地区 2 组**（可见聚合组 + 隐藏 `url-test`；9 个地区全有时共 35 组，单地区机场 19 组）、**41 个 `SKULL_*` Rule Provider**（38 个上游 `.mrs` 经 jsDelivr `@meta` + 3 个自维护 `domain/text` 经 Raw）、**58 / 60 / 60 条规则**、完整 `dns` 段。
+每次执行产出：**17 个固定主策略组 + 每个已确认有节点的地区 2 组**（可见聚合组 + 隐藏 `url-test`；9 个地区全有时共 35 组，单地区机场 19 组，节点清单未知则保留全部地区）、**41 个 `SKULL_*` Rule Provider**（38 个上游 `.mrs` 经 jsDelivr `@meta` + 3 个自维护 `domain/text` 经 Raw）、**61 / 63 条主分流规则**（Clash Verge Rev / FlClash）、完整 `dns` 段。
 
 ## 2. 目录地图
 
 | 路径 | 作用 | 关键点 |
 | --- | --- | --- |
 | `Clash-Verge-Rev-mihomoScript.js` | 桌面端入口 `main(config, profileName)` | 会写 `tun` 缺省项、`mode`、`find-process-mode: strict` |
-| `Bettbox-mihomoScript.js` | Android 入口 `main(config)` | 顶层声明 `ruleOptionsEnable`（14 个开关）与 `serviceConfigs`（图标）；不写 `tun` |
 | `FlClash-mihomoScript.js` | 多平台入口 `main(config)` | QuickJS 安全：**不用 `Object.fromEntries`、`Intl`**；客户端字段一律不写 |
 | `rules/direct.list` | `SKULL_CustomDirect`，先于 CN 分类直连 | 只写域名，一行一个 |
 | `rules/proxy.list` | `SKULL_CustomProxy`，先于 CN 分类走 `国外流量` | 同上 |
 | `rules/fake-ip-filter.list` | `SKULL_FakeIPFilter`，仅排除 Fake-IP | 不改变直连/代理去向 |
-| `tests/validate.js` | `node --test` 既有回归（74 项） | 契约、开关组合、地区裁剪、三端一致性、规则文件格式 |
+| `tests/validate.js` | `node --test` 回归 | 契约、地区裁剪、两端一致性、规则文件格式 |
 | `tests/fixtures/*.json` | 5 份合成订阅 | 全部假数据，**不得写入真实订阅** |
-| `tests/repair.test.js` / `tests/repair-cases.js` | 七项审计行为回归与共享合成输入 | 先补审计复现，再改生产脚本；含真实循环、开关碰撞对照 |
+| `tests/repair.test.js` / `tests/repair-cases.js` | 审计行为回归与共享合成输入 | 含依赖循环、同名与子规则引用；先补回归再改生产脚本 |
 | `tests/mihomo-ci.js` / `tests/routing-ci.js` | 固定 v1.19.33 真实内核门禁 | 完整合成配置 `-t`、成员与 dialer、回环 UDP、DNS 和规则集更新 |
 | `tests/performance-ci.js` | 云端等价性能门禁与基准 | 固定优化前 SHA，完整输出 + 有序告警对拍（含复用 VM），构造次数门禁，计时仅作证据；有意改行为时需同步审查基线与契约 |
 | `tests/engine-cases.js` + `tests/quickjs_check.py` | Node ↔ 真实 QuickJS 对照 | 只在 CI 跑（本地通常没有 `quickjs`） |
@@ -34,7 +33,7 @@
 
 ## 3. 不可破坏的契约
 
-1. **三端一致**：共同逻辑必须同时改三份脚本；允许的差异只有客户端权威字段（见 3.4）。
+1. **两端一致**：共同逻辑必须同时改两份脚本；仅按 3.4 保留客户端差异。
 2. **绝不抛错**：任何异常必须就地降级 + `[SKULL]` 告警。Clash Verge Rev 在脚本抛错时会**丢弃整份覆写**并回退原配置，用户会看到「脚本不生效」。降级目标用 `REJECT` 而不是 `DIRECT`，避免未知流量意外直连。
 3. **`console.error` 只传一个参数**（CVR 注入的 console 会静默丢弃多余参数），先拼好字符串再打印。
 4. **默认值与选项集合**：
@@ -51,32 +50,32 @@
 
    `default-selected` 是字符串成员名；`select` 组没有它就从选项第一项开始。改动默认值时必须在 `tests/validate.js` 的 `core design contracts` 里加断言。
 5. **规则顺序固定**（UDP 遇到不支持 UDP 的出站会继续匹配）：
-   LAN → 2 条 `PROCESS-NAME`（WhatsApp，桌面端生效）→ NotebookLM/Gemini 精确域名 → OpenAI/Claude/Gemini →（Bettbox/FlClash）`pool.ntp.org` 与 UDP/123 → `SKULL_CustomDirect` → `SKULL_CustomProxy` → `apple@cn` / `microsoft@cn` / 国内游戏与下载 CDN → 7 个游戏平台 → 10 个服务组 → `cn` → `geolocation-!cn` → 6 条 IP（`no-resolve`）→ China IP → `MATCH,漏网之鱼`。
-   每条 AI 路由及自维护代理补丁后紧接同条件 `REJECT`，末尾在 `MATCH,漏网之鱼` 后保留 `MATCH,REJECT`。改顺序前先确认谁会被提前接管（典型事故：AI 被 Google 抢走、Xbox 被 Microsoft 抢走、国内游戏走代理）。
-6. **DNS 结构**：fake-ip `198.18.0.1/16` + `blacklist`（只继承订阅中同为 blacklist 的 filter）；国内域名/自定义直连走国内 DoH `#DIRECT`；默认与境外走 Cloudflare/Google DoH `#国外流量`；AI 域名 `nameserver-policy` 跟随各自 AI 组；`direct-nameserver` 与 `proxy-server-nameserver` 用国内 DoH（后者防 `nameserver → 国外流量 → 节点域名` 循环）。三端 `direct-nameserver-follow-policy: true`：直连拨号解析也遵守 `nameserver-policy`（LAN → `system`，AI/补丁域名跟随各自组），未命中 policy 的域名回落 `direct-nameserver`，内网主机名不外发。
+   LAN → 2 条 `PROCESS-NAME`（WhatsApp，进程查找有效时）→ NotebookLM/Gemini 固定后缀 → OpenAI/Claude/Gemini → 本地核心代理后缀 →（仅 FlClash）`pool.ntp.org` 与 UDP/123 → `SKULL_CustomDirect` → `SKULL_CustomProxy` → `apple@cn` / `microsoft@cn` / 国内游戏与下载 CDN → 7 个游戏平台 → 10 个服务组 → `cn` → `geolocation-!cn` → 6 条 IP（`no-resolve`）→ China IP → `MATCH,漏网之鱼`。
+   AI、本地核心代理后缀、代理补丁及 `geolocation-!cn` 每条路由后紧接同条件 `REJECT`；末尾仍保留 `MATCH,REJECT`。不要改变普通服务组可选 `DIRECT` 的契约。改顺序前先核对重叠域名。
+6. **DNS 结构**：fake-ip `198.18.0.1/16` + `blacklist`（只继承订阅中同为 blacklist 的 filter）；国内域名/自定义直连走国内 DoH `#DIRECT`；默认与境外走 Cloudflare/Google DoH `#国外流量`；AI 域名和本地核心代理后缀的 `nameserver-policy` 与业务规则共用对应出口。`direct-nameserver` 与 `proxy-server-nameserver` 使用国内 DoH，节点域名单独解析防止循环。`direct-nameserver-follow-policy: true`，直连拨号也遵守本地/AI/补丁策略；未命中 policy 时回落 `direct-nameserver`。
 7. **`rules/*.list` 只写域名**：`+.example.com` 匹配主域与全部子域，裸域名精确匹配。不写 `DOMAIN-SUFFIX,`、策略名或 `payload:`。CI 会校验格式、重复行、直连/代理冲突，并拒绝把共享父域整体代理（如 `mchost.guru`、`aliyuncs.com`）。
 8. **provider/判环语义**：provider 先对原名/原 YAML 类型过滤，再应用 override；只有可完整枚举且过滤/改名语义可靠的 inline payload 可裁剪，HTTP/file payload 仅 fallback。正则匹配为 true/false/未知，未知不得用于删地区或认定循环。显式组成员不应用 `filter`，仅应用排除式与 AdapterType 类型；保留引用与有效执行图分离，纯组拓扑环仍须切断。`default-selected` 是偏好。畸形 `use` 必须规范化、告警，空组用 REJECT，不能只避开 JS 异常。
 9. **不得提交**真实订阅 URL、节点密码、UUID、Token、Cookie；测试数据一律用 `*.example` 假域名。
+10. **无缓存保护与继承边界**：`CRITICAL_PROXY_SUFFIXES` 的业务规则和 DNS policy 不依赖远端；HTTP `payload` 只作内置快照，会被有效缓存或下载替换。`SKULL_CustomProxy.payload` 的来源 SHA 记在 `tests/performance-ci.js`，仅在有意刷新快照时更新，不跟随普通热更新。Mihomo 会解析全部 `sub-rules`，因此脚本保留其目标旧组，改写冲突别名；`SUB-RULE` 的目标是子规则名称，不按代理组改写。订阅中的专用入站仍可指定子规则，主规则的出口约束不覆盖该链。
 
-### 3.4 三端允许的差异
+### 3.4 两端允许的差异
 
-| 项 | Clash Verge Rev | Bettbox | FlClash |
-| --- | --- | --- | --- |
-| `tun` | 只补缺失项，不强制开启 | 不写 | 不写 |
-| `mode` / `unified-delay` | 写入，但客户端会回写覆盖 | 写入，客户端回写覆盖 | 不写 |
-| 顶层 `ipv6` | 不强制 | 写 `false`，App 覆盖 | 不写 |
-| `find-process-mode` | `strict` | `off` | 不写 |
-| `profile.store-selected` | `true` | `true` | 不写（FlClash 自管） |
+| 项 | Clash Verge Rev | FlClash |
+| --- | --- | --- |
+| `tun` | 只补缺失项，不强制开启 | 不写 |
+| `mode` / `unified-delay` | 写入，但客户端可回写 | 不写 |
+| `tcp-concurrent` / `find-process-mode` | `true` / `strict` | 不写 |
+| `profile.store-selected` | `true` | 不写（FlClash 自管） |
+| 系统校时 | 不追加专门规则 | `pool.ntp.org`（含国内 DoH policy）及 UDP/123 直连 |
 
 ## 4. 改一个功能要动哪些文件
 
-- **域名判错（该直连却走了代理 / 反之）** → `rules/direct.list` 或 `rules/proxy.list`，**不要**改脚本。
+- **普通域名判错** → `rules/direct.list` 或 `rules/proxy.list`，不改脚本。新增必须脱离网络数据保护的核心域名才改两份脚本的本地声明及回归。
 - **某服务需要真实 IP** → `rules/fake-ip-filter.list`（只影响 Fake-IP，不改去向）。
 - **`全球手动` 排序**：地区分桶 + 同地区保留订阅原顺序（`.map(...).sort(rank, country, index)`），不要再引入按名称重排——用户是按机场自己的顺序找节点的。欧洲与「其他地区」是唯一的多国混排大区，桶内用 `countryKey`（节点名开头的国旗，代理对比较，不依赖 `u` 标志）做二级分组，否则机场按线路类型排序时同国家节点会被拆开。
-- **策略组结构、默认值、节点识别、DNS、TUN** → 三份脚本 + `tests/validate.js` + README + 结构图。
-- **新增服务组**：三份脚本同时加组与规则（注意规则位置）、`Bettbox` 的 `ruleOptionsEnable` / `serviceConfigs`、测试断言、README 的组顺序表与结构图。
-- **Bettbox 开关**：`featureEnabled` / `serviceTarget` 负责删组并把相关规则回落 `国外流量`；`地区分组` 开关会删掉全部聚合组与对应的隐藏自动组。
-- **地区组按订阅动态出现**：`REGION_AVAILABILITY`（2.1 节，复用 `FILTER` / `REGION_EXCLUDE` 判定节点名；两者都由 `LEADING_BODY` 生成，只匹配节点名第一个 `｜` / `|` 之前的部分）→ `REGION_DEFS` / `ACTIVE_REGIONS`（4 节）→ 组列表用 `...ACTIVE_REGIONS.map(...)` 展开；`preserveDependencies` 里的 `missingRegionNames` 负责把旧组对已跳过地区组的引用改指 `国外流量`。改判定逻辑要同步三份脚本，并在 `tests/validate.js` 的 `region groups follow the subscription` 里补断言。
+- **策略组结构、默认值、节点识别、DNS、TUN** → 两端公共逻辑 + `tests/validate.js` + README；策略组展示变化还需同步结构图。
+- **新增服务组**：两份脚本同时加组与规则（检查规则位置），同步测试断言、README 组顺序表和结构图。
+- **地区组按订阅动态出现**：`REGION_AVAILABILITY`（2.1 节，复用 `FILTER` / `REGION_EXCLUDE` 判定节点名；两者都由 `LEADING_BODY` 生成，只匹配节点名第一个 `｜` / `|` 之前的部分）→ `REGION_DEFS` / `ACTIVE_REGIONS`（4 节）→ 组列表用 `...ACTIVE_REGIONS.map(...)` 展开；`preserveDependencies` 里的 `missingRegionNames` 负责把旧组对已跳过地区组的引用改指 `国外流量`。改判定逻辑要同步两份脚本，并在 `tests/validate.js` 的 `region groups follow the subscription` 里补断言。
 
 ## 5. README 同步点
 
@@ -86,8 +85,8 @@
 2. 默认分流逻辑表
 3. 「结构总览」图与图下说明
 4. 常用国际服务 / 游戏平台 / 基础组 / AI 组小节
-5. 快速开始的三行版本表（该节紧跟「核心特性」，位于「仓库目录与日常维护」之前）
-6. 版本说明句（「三版脚本顶部版本标识当前统一为 …」，在快速开始的版本表下方）
+5. 快速开始的两行版本表
+6. 版本说明句（「两份脚本顶部版本标识当前统一为 …」，在快速开始的版本表下方）
 7. 必要时 `assets/proxy-groups.png` 重新出图（顺序、默认值、组数变化时）
 
 README 记录当前用法与行为。维护变更通过 Git 提交说明记录，可从 [GitHub 提交历史](https://github.com/skullvek/Mihomo-RouteKit/commits/main/) 查阅。
@@ -98,7 +97,6 @@ README 记录当前用法与行为。维护变更通过 Git 提交说明记录�
 
 ```bash
 node --check Clash-Verge-Rev-mihomoScript.js
-node --check Bettbox-mihomoScript.js
 node --check FlClash-mihomoScript.js
 node --test tests/validate.js tests/repair.test.js
 node tests/performance-ci.js
@@ -106,7 +104,7 @@ node tests/performance-ci.js
 # 打印每个 fixture 实际建出的地区组，确认裁剪逻辑
 node -e 'const {execute,SCRIPTS,fixture}=require("./tests/helpers");for(const f of SCRIPTS){for(const n of ["direct-proxies","provider-only","mixed-provider"]){const c=execute(f,fixture(n));console.log(f,n,c["proxy-groups"].length,c["proxy-groups"].map(g=>g.name).filter(x=>/聚合$|^其他地区$/.test(x)).join(","));}}'
 
-# 打印三端实际生效的默认项，别只看代码
+# 打印两端实际生效的默认项，别只看代码
 node -e 'const {execute,SCRIPTS}=require("./tests/helpers");for(const f of SCRIPTS){const c=execute(f,require("./tests/fixtures/direct-proxies.json"));console.log(f,c["proxy-groups"].filter(g=>g["default-selected"]).map(g=>g.name+"="+g["default-selected"]).join(", "));}'
 ```
 
@@ -116,11 +114,11 @@ node -e 'const {execute,SCRIPTS}=require("./tests/helpers");for(const f of SCRIP
 
 ## 7. 版本号与提交
 
-- 版本标识在三份脚本顶部：`// Version: YYYY.MM.DD-rN`。
-- **行为变更**（规则、默认值、DNS、组结构）→ 三端统一 bump 版本，并更新 README 的三行版本表与版本说明句。
+- 版本标识在两份脚本顶部：`// Version: YYYY.MM.DD-rN`。
+- **行为变更**（规则、默认值、DNS、组结构）→ 两端统一 bump 版本，并更新 README 的两行版本表与版本说明句。
 - **纯文档 / 纯测试** → 不动版本号。
 - 提交信息用 `feat:` / `fix:` / `docs:` / `test:` 前缀，一句话说清改了什么。
-- 直接推 `main`，不走 PR；推完报告 commit id、`git ls-remote origin main` 与 CI 结果。
+- 获授权提交发布时直接推 `main`，不走 PR；推完报告 commit id、`git ls-remote origin main` 与 CI 结果。
 - 避免改写已推送的历史；确实需要时用 `--force-with-lease`，并在汇报里明确说明。
 
 ## 8. 已知坑
@@ -132,8 +130,8 @@ node -e 'const {execute,SCRIPTS}=require("./tests/helpers");for(const f of SCRIP
 - **GitHub 的 Mermaid 在跨域 iframe 里渲染**：页面 DOM 查不到图内 `<svg>` 是正常的，判断标准是 `iframe[src*="markdown/mermaid"]` 的数量。
 - **客户端会在脚本之后回写自己的设置**：`mode`、`unified-delay`、顶层 `ipv6`、`find-process-mode`、TUN 全部以 App 为准，脚本里写了也可能被覆盖——不要承诺「脚本已强制」。
 - **别写死 35 组**：地区组数量由订阅节点决定——`direct-proxies.json` 只有香港 / 美国 → 21 组，`provider-only.json` 只有 NRT → 19 组，`mixed-provider.json` 是新加坡 + 台湾 → 21 组。断言组数前先看 fixture 里到底有哪些地区；远端/file fallback、未知或畸形 inline 清单、不确定 regexp2/改名都会退回 9 个地区全保留。
-- **`PROCESS-NAME` 只在桌面端生效**：Bettbox 写 `find-process-mode: off`，Android 上没有进程信息，WhatsApp 的两条进程规则不会命中；手机端要靠 `whatsapp.mrs` 域名与 `facebook.mrs` Meta 网段，P2P 直连对端的 UDP 无法被任何规则识别。Bettbox 关闭 `WhatsApp` 开关时，进程规则必须走 `serviceTarget()` 改指 `国外流量`，否则会留下悬空引用。
-- **Bettbox / FlClash 的 DNS 覆写**：客户端一旦开启 DNS 覆写，脚本的 `nameserver-policy`、`direct-nameserver` 会被重新生成覆盖，README 已要求用户关闭，排查问题时先问这一项。
+- **WhatsApp `PROCESS-NAME`**：依赖宿主能查到桌面进程；没有进程信息时靠 `whatsapp.mrs` 域名和 `facebook.mrs` Meta 网段，未识别的 P2P UDP 回落通用规则。
+- **FlClash 的 DNS 覆写**：客户端 DNS 字段覆写或追加系统 DNS 会改变结果；排查时检查最终生效配置，不以脚本输出代替。
 
 ## 8.1 地区归属的两个易错点
 

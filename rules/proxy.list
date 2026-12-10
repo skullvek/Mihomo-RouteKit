@@ -1,6 +1,7 @@
 # Domain/text: +.domain matches the apex and all subdomains; bare names are exact.
 # International service exceptions before CN/Foreign classification.
-# LAN and protected AI routes still win; direct.list wins on conflicts.
+# LAN, protected AI routes and built-in critical exceptions are evaluated first.
+# direct.list wins conflicts with the downloaded proxy.list entries.
 
 # AI and developer tools (keep their domestic editions on normal routing).
 +.workbuddy.ai
@@ -52,5 +53,5 @@ dashscope-us.aliyuncs.com
 +.ap-southeast-1.maas.aliyuncs.com
 +.ap-northeast-1.maas.aliyuncs.com
 
-#Today AI
+# Today AI also has an independent local route and DNS policy in both scripts.
 +.today.ai

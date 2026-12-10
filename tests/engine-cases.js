@@ -3,7 +3,7 @@
 const {SCRIPTS, fixture, execute} = require('./helpers');
 const cases = [];
 for (const script of SCRIPTS) for (const item of require('./repair-cases').cases) {
-  if (!item.bettboxOnly || script === SCRIPTS[1]) cases.push({script, label: 'audit-' + item.label, input: item.input, options: item.options, intentionalDelta: item.intentionalDelta});
+  cases.push({script, label: 'audit-' + item.label, input: item.input, intentionalDelta: item.intentionalDelta});
 }
 for (const script of SCRIPTS) {
   for (const name of ['direct-proxies', 'provider-only', 'mixed-provider', 'naming-conflict', 'dialer-loop']) {
@@ -30,13 +30,9 @@ for (const script of SCRIPTS) {
     }});
   }
 }
-const services = ['ChatGPT', 'Claude', 'Gemini / NotebookLM', 'Google', 'GitHub', 'Microsoft', 'Apple', 'Telegram', 'X', 'YouTube', '流媒体', 'WhatsApp', '游戏平台', '地区分组'];
-for (const name of services) {
-  cases.push({script: SCRIPTS[1], label: 'disabled-' + name, input: fixture('provider-only'), options: {toggles: {[name]: false}}});
-}
-cases.push({script: SCRIPTS[1], label: 'all-disabled', input: fixture('mixed-provider'), options: {toggles: Object.fromEntries(services.map(name => [name, false]))}});
+
 module.exports = {cases};
 if (require.main === module) {
-  for (const item of cases) item.expected = execute(item.script, item.input, item.options);
+  for (const item of cases) item.expected = execute(item.script, item.input);
   process.stdout.write(JSON.stringify(cases));
 }

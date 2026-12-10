@@ -42,11 +42,50 @@ for (const filter of ['(?i:香港)', '[', '\\A香港', '^\\w+', '^\\d+', '^\\s+'
 }
 cases.push({label: 'invalid-inline-inventory', input: provider({payload: [node('香港01'), {name: '日本01'}]}), regions, unitOnly: true});
 cases.push({label: 'unpredictable-override', input: provider({override: {'proxy-name': [{pattern: '香港', target: '日本'}]}}), regions, unitOnly: true});
-// Disabled services must not rename a now-valid original node, nor reintroduce a disabled group.
-for (const enabled of [true, false]) cases.push({
-  label: 'bettbox-collision-' + enabled, bettboxOnly: true,
-  input: {proxies: [node('ChatGPT', {'dialer-proxy': 'g'})], 'proxy-groups': [{name: 'g', type: 'select', proxies: ['ChatGPT', 'DIRECT'], 'exclude-type': 'Shadowsocks'}]},
-  options: {toggles: {ChatGPT: enabled, '地区分组': false}}, collisionEnabled: enabled
+cases.push({
+  label: 'inherited-sub-rules',
+  input: {
+    proxies: [node('日本01')],
+    'proxy-groups': [
+      {name: 'legacy-only', type: 'select', proxies: ['日本01']},
+      {name: 'Google', type: 'select', proxies: ['legacy-only']},
+      {name: 'unused-group', type: 'select', proxies: ['DIRECT']}
+    ],
+    listeners: [{name: 'dedicated', type: 'mixed', listen: '127.0.0.1', port: 0, rule: 'dedicated'}],
+    'sub-rules': {
+      dedicated: [
+        'SUB-RULE,(DOMAIN-SUFFIX,nested.example),Google',
+        'AND,((NETWORK,UDP),(DST-PORT,123)), Google',
+        'DOMAIN-REGEX,^edge[0-9]{1,2}\\.example$,Google',
+        'IP-CIDR,192.0.2.0/24,Google,no-resolve',
+        'MATCH,legacy-only'
+      ],
+      Google: ['MATCH,legacy-only'],
+      unattached: ['MATCH,Google']
+    }
+  },
+  subRules: {
+    dedicated: [
+      'SUB-RULE,(DOMAIN-SUFFIX,nested.example),Google',
+      'AND,((NETWORK,UDP),(DST-PORT,123)),__SKULL_DEP__Google',
+      'DOMAIN-REGEX,^edge[0-9]{1,2}\\.example$,__SKULL_DEP__Google',
+      'IP-CIDR,192.0.2.0/24,__SKULL_DEP__Google,no-resolve',
+      'MATCH,legacy-only'
+    ],
+    Google: ['MATCH,legacy-only'],
+    unattached: ['MATCH,__SKULL_DEP__Google']
+  },
+  members: {'legacy-only': ['日本01'], '__SKULL_DEP__Google': ['legacy-only']},
+  hiddenGroups: ['legacy-only', '__SKULL_DEP__Google'], absentGroups: ['unused-group'], intentionalDelta: true
+});
+cases.push({
+  label: 'inherited-sub-rules-missing-targets',
+  input: {
+    proxies: [node('日本01')],
+    'sub-rules': {dedicated: ['DOMAIN,route.example,missing', 'SUB-RULE,(NETWORK,UDP),missing-branch'], malformed: null}
+  },
+  subRules: {dedicated: ['DOMAIN,route.example,REJECT', 'AND,((NETWORK,UDP)),REJECT'], malformed: ['MATCH,REJECT']},
+  diagnostic: '子规则', intentionalDelta: true
 });
 cases.push({label: 'excluded-provider-download', input: {'proxy-providers': {p: {type: 'http', url: 'http://127.0.0.1:1/provider', path: './providers/p.json', proxy: 'g', filter: '^JP', payload: [node('JP01')]}}, 'proxy-groups': [{name: 'g', type: 'select', proxies: ['DIRECT'], use: ['p'], 'exclude-filter': '^JP'}]}, providerProxy: 'g', regions, members: {g: ['DIRECT']}});
 cases.push({label: 'provider-name-collision', input: {
