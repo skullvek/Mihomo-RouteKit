@@ -39,6 +39,15 @@ jobs:
           path: ${{ runner.temp }}/routekit-performance.json
           if-no-files-found: error
           retention-days: 30
+      - name: Check dialer graph work and compare with the pre-change revision
+        run: node tests/dialer-performance-ci.js
+      - name: Upload dialer graph performance evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: routekit-dialer-performance
+          path: ${{ runner.temp }}/routekit-dialer-performance.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Install real QuickJS engine
         run: python -m pip install quickjs==1.19.4
       - name: Check QuickJS behavior against Node
