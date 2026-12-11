@@ -987,9 +987,16 @@ function main(config) {
       visitedGroups.add(group.name);
     };
     for (const group of groups.values()) checkGroup(group);
-    const matches = (proxy, options, explicit = false) =>
-      memberStatus(proxy, options, true, explicit, newNames.has(options.name)) === true;
-    const visibleNodes = new Map([...nodes].map(([name, proxy]) => [name, { proxy, owner: proxy }]));
+    // 只把可能成环的节点放进执行图。无 dialer 或指向内置策略的节点既不是
+    // 查询目标，也不能通向其他节点；引用保留和纯组环检查仍用完整配置。
+    const graphTarget = (owner) => {
+      const target = owner["dialer-proxy"];
+      return target && !builtins.has(target) ? target : undefined;
+    };
+    const dialerNodes = new Map();
+    for (const [name, proxy] of nodes) {
+      if (graphTarget(proxy)) dialerNodes.set(name, { proxy, owner: proxy });
+    }
     for (const name of providerNames) {
       const provider = providers[name];
       if (!provider || !Array.isArray(provider.payload)) continue;
@@ -997,49 +1004,70 @@ function main(config) {
       if ([override["proxy-name"], override["override-expr"]].some(
         (value) => value !== undefined && (!Array.isArray(value) || value.length > 0)
       )) continue;
+      // override 的空字符串也覆盖 provider / 节点的 dialer。
+      const sharedOwner = typeof override["dialer-proxy"] === "string" ? override
+        : provider["dialer-proxy"] ? provider : null;
+      if (sharedOwner && !graphTarget(sharedOwner)) continue;
       for (const proxy of provider.payload) {
-        if (!proxy || typeof proxy.name !== "string" || memberStatus(proxy, provider) !== true) continue;
-        const effective = { ...proxy, name: `${override["additional-prefix"] || ""}${proxy.name}${override["additional-suffix"] || ""}` };
-        const owner = typeof override["dialer-proxy"] === "string" ? override
-          : provider["dialer-proxy"] ? provider : proxy;
-        visibleNodes.set({}, { proxy: effective, owner, providerName: name });
+        if (!proxy || typeof proxy.name !== "string") continue;
+        const owner = sharedOwner || proxy;
+        if (!graphTarget(owner) || memberStatus(proxy, provider) !== true) continue;
+        const effective = {
+          ...proxy,
+          name: `${override["additional-prefix"] || ""}${proxy.name}${override["additional-suffix"] || ""}`
+        };
+        dialerNodes.set({}, { proxy: effective, owner, providerName: name });
       }
     }
-    // 引用修复与纯组拓扑检查已完成。只有有效节点存在 dialer 时才需要执行图；
-    // guard 使用最终 owner（包含 provider/override），不遗漏链式拨号或改变告警。
-    let hasNodeDialer = false;
-    for (const { owner } of visibleNodes.values()) {
-      if (owner["dialer-proxy"]) {
-        hasNodeDialer = true;
-        break;
-      }
-    }
-    if (!hasNodeDialer) return;
+    if (dialerNodes.size === 0) return;
+    const matches = (proxy, options, explicit = false) =>
+      memberStatus(proxy, options, true, explicit, newNames.has(options.name)) === true;
+    // 只展开拨号实际到达的组。成员资格与 dialer 出边无关，出边每次仍读取 owner。
     const groupMembers = new Map();
-    for (const group of groups.values()) {
+    const getGroupMembers = (name) => {
+      const cached = groupMembers.get(name);
+      if (cached) return cached;
+      const group = groups.get(name);
+      if (!group) return null;
+      const members = new Set();
       // 显式成员只应用 excludes/type，group.filter 只影响自动加入的成员。
-      const members = asArray(group.proxies).filter((name) => {
-        const proxy = nodes.get(name) || groups.get(name) || { name, type: builtins.has(name) ? name : "" };
-        return matches(proxy, group, true);
-      });
-      for (const [id, entry] of visibleNodes) {
-        const included = entry.providerName
-          ? group["include-all"] || group["include-all-providers"] || asArray(group.use).includes(entry.providerName)
-          : group["include-all"] || group["include-all-proxies"];
-        if (included && matches(entry.proxy, group)) members.push(id);
+      for (const ref of asArray(group.proxies)) {
+        if (!groups.has(ref) && !dialerNodes.has(ref)) continue;
+        if (matches(nodes.get(ref) || groups.get(ref), group, true)) members.add(ref);
       }
-      groupMembers.set(group.name, members);
-    }
+      const includeProxies = group["include-all"] || group["include-all-proxies"];
+      const includeProviders = group["include-all"] || group["include-all-providers"];
+      const use = asArray(group.use);
+      const usedProviders = !includeProviders && use.length ? new Set(use) : null;
+      if (includeProxies || includeProviders || usedProviders) {
+        for (const [id, entry] of dialerNodes) {
+          const included = entry.providerName
+            ? includeProviders || (usedProviders && usedProviders.has(entry.providerName))
+            : includeProxies;
+          if (included && matches(entry.proxy, group)) members.add(id);
+        }
+      }
+      groupMembers.set(name, members);
+      return members;
+    };
     const reaches = (name, target, seen = new Set()) => {
       if (name === target) return true;
       if (!name || builtins.has(name) || seen.has(name)) return false;
       seen.add(name);
-      if (visibleNodes.has(name)) return reaches(visibleNodes.get(name).owner["dialer-proxy"], target, seen);
-      return (groupMembers.get(name) || []).some((member) => reaches(member, target, seen));
+      const entry = dialerNodes.get(name);
+      if (entry) return reaches(entry.owner["dialer-proxy"], target, seen);
+      const members = getGroupMembers(name);
+      if (!members) return false;
+      if (members.has(target)) return true;
+      for (const member of members) {
+        if (reaches(member, target, seen)) return true;
+      }
+      return false;
     };
-    for (const [id, { proxy, owner }] of visibleNodes) {
-      if (owner["dialer-proxy"] && reaches(owner["dialer-proxy"], id)) {
-        report(`节点「${proxy.name}」经「${owner["dialer-proxy"]}」形成循环，已将 dialer-proxy 替换为 REJECT`);
+    for (const [id, { proxy, owner }] of dialerNodes) {
+      const target = graphTarget(owner);
+      if (target && reaches(target, id)) {
+        report(`节点「${proxy.name}」经「${target}」形成循环，已将 dialer-proxy 替换为 REJECT`);
         owner["dialer-proxy"] = "REJECT";
       }
     }
