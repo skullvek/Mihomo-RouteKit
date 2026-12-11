@@ -156,6 +156,7 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     out.rules = out.rules.map(rule => rule.startsWith(FLCLASH_TRACE + ',')
       ? rule.replace('www.cloudflare.com', traceHost) : rule);
     out.hosts[traceHost] = '127.0.0.1';
+    // The include-all automatic group picks up this marker without a member list.
     out.proxies.push({name: 'ForeignRouteMarker', type: 'reject'});
   }
   const sockets = [];
@@ -184,7 +185,6 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
         group.proxies = ['RouteMarker'];
         group['default-selected'] = 'RouteMarker';
       }
-      if (checkInnerTrace && group.name === '自动选择') group.proxies.push('ForeignRouteMarker');
     }
     const configPath = path.join(directory, 'routing.json');
     fs.writeFileSync(configPath, JSON.stringify(out, null, 2));
