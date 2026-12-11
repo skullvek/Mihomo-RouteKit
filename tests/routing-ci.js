@@ -8,7 +8,7 @@ const dgram = require('node:dgram');
 const {Resolver} = require('node:dns').promises;
 const {spawn} = require('node:child_process');
 const {once} = require('node:events');
-const {execute} = require('./helpers');
+const {SCRIPTS, FLCLASH_TRACE, execute} = require('./helpers');
 const {node} = require('./repair-cases');
 
 async function bindUDP(sockets) {
@@ -82,6 +82,19 @@ async function sendSocksUDP(port, host, dstPort, check) {
   }
 }
 
+async function sendHttpConnect(port, host, dstPort, check) {
+  const tcp = net.createConnection(port, '127.0.0.1');
+  tcp.on('error', () => {});
+  try {
+    await once(tcp, 'connect', {signal: AbortSignal.timeout(5000)});
+    const target = host + ':' + dstPort;
+    tcp.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`);
+    await check(target);
+  } finally {
+    tcp.destroy();
+  }
+}
+
 async function routingRuntime(script, directory, origin, setDirectAvailable, tools) {
   const {binary, fullConfig, reservePort, request, eventually, stop} = tools;
   const output = execute(script, {proxies: [node('NoUDP', {udp: false}), {name: 'RouteMarker', type: 'reject'}]});
@@ -94,6 +107,9 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
   out['mixed-port'] = inbound;
   const ipCheck = 'ip-check.example';
   const ipCheckDns = 'dns.ip-check.example';
+  const traceHost = 'trace.flclash.example';
+  const traceQuery = 'inner-probe.example';
+  const checkInnerTrace = script === SCRIPTS[1];
   out['rule-providers'].SKULL_IPCheck?.payload.push(ipCheck, ipCheckDns);
   const otherHost = 'probe.' + ipCheck;
   const otherDns = 'probe.' + ipCheckDns;
@@ -109,6 +125,7 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
       otherHost, otherDns, aiHost, aiDns, cnAI, cnAIDns],
     SKULL_Foreign: ['overseas.example']
   };
+  if (checkInnerTrace) sets.SKULL_Foreign.push(traceHost);
   for (const [name, domains] of Object.entries(sets)) fs.writeFileSync(out['rule-providers'][name].path, domains.join('\n') + '\n');
   fs.writeFileSync(out['rule-providers'].SKULL_ChinaIP.path, '127.0.0.2/32\n');
   for (const name of ['SKULL_Lan', 'SKULL_CustomDirect', 'SKULL_CustomProxy', 'SKULL_OpenAI', 'SKULL_Claude']) {
@@ -134,6 +151,13 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
   ];
   out.hosts = Object.fromEntries([...probes.map(([host]) => host), 'next.example', 'new-proxy.example', 'fresh.today.ai'].map(host => [host, '127.0.0.1']));
   out.hosts['overseas.example'] = '127.0.0.2'; // Would otherwise hit the synthetic ChinaIP direct rule.
+  if (checkInnerTrace) {
+    assert.ok(out.rules.includes(FLCLASH_TRACE + ',全球手动'));
+    out.rules = out.rules.map(rule => rule.startsWith(FLCLASH_TRACE + ',')
+      ? rule.replace('www.cloudflare.com', traceHost) : rule);
+    out.hosts[traceHost] = '127.0.0.1';
+    out.proxies.push({name: 'ForeignRouteMarker', type: 'reject'});
+  }
   const sockets = [];
   let child;
   let closed;
@@ -149,6 +173,8 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     for (const [key, upstreams] of Object.entries(out.dns['nameserver-policy'])) {
       out.dns['nameserver-policy'][key] = loopbackDns(upstreams);
     }
+    // Stock Mihomo's TCP DNS dialer uses the same INNER metadata as FlClash's probe.
+    if (checkInnerTrace) out.dns['nameserver-policy'][traceQuery] = [`tcp://${traceHost}:443#RULES`];
     Object.assign(out.dns, {listen: '127.0.0.1:' + dnsPort, 'enhanced-mode': 'redir-host', 'respect-rules': false,
       nameserver: [foreign], 'default-nameserver': [domestic], 'direct-nameserver': [domestic], 'proxy-server-nameserver': [domestic]});
     for (const group of out['proxy-groups']) {
@@ -158,6 +184,7 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
         group.proxies = ['RouteMarker'];
         group['default-selected'] = 'RouteMarker';
       }
+      if (checkInnerTrace && group.name === '自动选择') group.proxies.push('ForeignRouteMarker');
     }
     const configPath = path.join(directory, 'routing.json');
     fs.writeFileSync(configPath, JSON.stringify(out, null, 2));
@@ -212,17 +239,17 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     assert.equal(proxies['全球手动'].now, 'RouteMarker');
     const manualRoute = /RuleSet\(SKULL_IPCheck\) using 全球手动\[RouteMarker\]/;
     await checkRoute(ipCheck, manualRoute);
-    const tcp = net.createConnection(inbound, '127.0.0.1');
-    tcp.on('error', () => {});
-    try {
-      await once(tcp, 'connect', {signal: AbortSignal.timeout(5000)});
-      const target = ipCheck + ':' + dstPort;
-      tcp.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`);
-      await eventually('TCP ' + ipCheck, child, () => log, () => {
-        assert.match(log.split('\n').filter(line => line.includes('[TCP]') && line.includes(target)).join('\n'), manualRoute);
-      });
-    } finally {
-      tcp.destroy();
+    const checkTCP = (target, evidence) => eventually('TCP ' + target, child, () => log, () => {
+      assert.match(log.split('\n').filter(line => line.includes('[TCP]') && line.includes(target)).join('\n'), evidence);
+    });
+    await sendHttpConnect(inbound, ipCheck, dstPort, target => checkTCP(target, manualRoute));
+    if (checkInnerTrace) {
+      await select('自动选择', 'ForeignRouteMarker');
+      await sendHttpConnect(inbound, traceHost, 443, target =>
+        checkTCP(target, /RuleSet\(SKULL_Foreign\) using 国外流量\[ForeignRouteMarker\]/));
+      // Reject markers produce a route log but no useful DNS reply.
+      await resolver.resolve4(traceQuery).catch(() => {});
+      await checkTCP(traceHost + ':443', /match AND\(.*InType,INNER.* using 全球手动\[RouteMarker\]/);
     }
     setDirectAvailable();
     await request(endpoint + '/providers/rules/SKULL_CustomDirect', {method: 'PUT'});

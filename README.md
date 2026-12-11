@@ -36,7 +36,7 @@
 | --- | --- |
 | 国内流量 | 中国大陆域名 / IP 与局域网优先 `DIRECT` |
 | 基础分流 | `全球手动` / `自动选择` / `国外流量` / `漏网之鱼` 四个基础组；`国外流量` 首次默认 `全球手动`，`漏网之鱼` 默认落 `国外流量` |
-| 公网 IP 检测 | 收录的网页和回显 API 直接走 `全球手动` 当前所选节点；不受 `国外流量` 选项影响 |
+| 公网 IP 检测 | 收录的网页、回显 API 及进入 Mihomo 的客户端内置检测走 `全球手动`；不受 `国外流量` 选项影响 |
 | AI 服务 | ChatGPT、Claude、Gemini / NotebookLM、国产 AI 国际版分别分流，**不提供 `DIRECT` 路径**；四组首次默认 `全球手动` |
 | 常用国际服务 | Google、GitHub、X、YouTube、流媒体（Netflix / Disney+ / Prime Video / HBO Max / Spotify / TikTok）、Telegram、WhatsApp（域名 + Meta 网段 + 桌面进程全接管）、Microsoft、Apple 独立策略组；前七个组首次默认 `全球手动`，Microsoft / Apple 首次默认 `DIRECT` |
 | 游戏平台 | 两端均独立分流，首次默认 `DIRECT` |
@@ -54,10 +54,10 @@
 
 | 客户端 | 平台 | 脚本版本 | 脚本 |
 | --- | --- | --- | --- |
-| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.11-r2` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
-| **FlClash** | Android / Windows / macOS / Linux | `2026.12.11-r2` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
+| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.11-r3` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
+| **FlClash** | Android / Windows / macOS / Linux | `2026.12.11-r3` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
 
-> 两份脚本顶部版本标识当前统一为 `2026.12.11-r2`，并非每次补丁提交都修改版本标识。
+> 两份脚本顶部版本标识当前统一为 `2026.12.11-r3`，并非每次补丁提交都修改版本标识。
 >
 > 需要使用 **Mihomo 内核**，并支持 `include-all`、`exclude-type`、Rule Providers、`.mrs` 等相关特性。
 
@@ -156,7 +156,7 @@ https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/FlClash-mihomoSc
 flowchart TD
     A["机场订阅"] --> B["两端覆写脚本"]
     B --> C["策略组：18 固定 + 地区组"]
-    B --> D["65 / 67 条主分流规则"]
+    B --> D["65 / 69 条主分流规则"]
     E["38 个上游规则集"] --> D
     F["3 个远端补丁 + 2 个内置规则集"] --> D
     F --> G["Fake-IP 与 DNS 分流"]
@@ -175,7 +175,7 @@ flowchart TD
 | 脚本定义策略组 | **20–36**（按订阅地区数） | **20–36** |
 | 主界面可见组 | **18–27** | **18–27** |
 | 隐藏地区测速组 | **1–9** | **1–9** |
-| 主分流规则 | **65** | **67** |
+| 主分流规则 | **65** | **69** |
 | `SKULL_*` Rule Providers | **43** | **43** |
 
 上表按至少有一个地区节点的常见订阅计；可确认没有可用节点时仅保留固定组。
@@ -389,7 +389,7 @@ Expire / Traffic Remaining / Website ...
 
 ## 分流规则
 
-Clash Verge Rev 有 **65 条**、FlClash 有 **67 条**主分流规则。内核按顺序匹配，处理 UDP 时会跳过不支持 UDP 的出站。
+Clash Verge Rev 有 **65 条**、FlClash 有 **69 条**主分流规则。内核按顺序匹配，处理 UDP 时会跳过不支持 UDP 的出站。
 
 | 阶段 | 内容 | 目标 | 条数 |
 | --- | --- | --- | ---: |
@@ -400,6 +400,7 @@ Clash Verge Rev 有 **65 条**、FlClash 有 **67 条**主分流规则。内核�
 | 国产 AI 国际版 | `SKULL_ChinaAIInternational` 内置精确主机名 | `国产 AI 国际版`，随后是同条件 `REJECT` | 2 |
 | 核心代理例外 | `today.ai` 及其子域名，不依赖下载 | `国外流量`，随后是同条件 `REJECT` | 2 |
 | 校时（FlClash） | `pool.ntp.org` 及子域名 / UDP 目标端口 123 | `DIRECT` | 2 |
+| 内置检测（FlClash） | `www.cloudflare.com` 的 `INNER` TCP/443 探针 | `全球手动`，随后是同条件 `REJECT` | 2 |
 | 公网 IP 检测 | `SKULL_IPCheck` 内置精确主机名 | `全球手动`，随后是同条件 `REJECT` | 2 |
 | 补丁 | `SKULL_CustomDirect` / `SKULL_CustomProxy` | `DIRECT` / `国外流量`，代理补丁带同条件 `REJECT` | 3 |
 | 4 | `apple@cn` / `microsoft@cn` / 国内游戏平台与下载 CDN | `DIRECT` | 4 |
@@ -410,7 +411,7 @@ Clash Verge Rev 有 **65 条**、FlClash 有 **67 条**主分流规则。内核�
 | 9 | private / Google / Telegram / Twitter / 流媒体 / Meta IP | 对应目标，`no-resolve` | 6 |
 | 10 | China IP | `DIRECT`，允许解析 | 1 |
 | 末 | `MATCH` | `漏网之鱼` → `REJECT` | 2 |
-|  | **Clash Verge Rev / FlClash 合计** |  | **65 / 67** |
+|  | **Clash Verge Rev / FlClash 合计** |  | **65 / 69** |
 
 ### 关键优先级
 
@@ -429,7 +430,14 @@ Clash Verge Rev 有 **65 条**、FlClash 有 **67 条**主分流规则。内核�
 
 在**规则模式**下，Ping0、IPPure、IP.SB、IPCheck.ing、IP138、IPinfo、ipify 等已收录入口会直接经 `全球手动` 当前选择的节点连接。换节点后用新连接复测，在客户端连接记录中确认 `RuleSet(SKULL_IPCheck) → 全球手动`。`国外流量` 可继续选其它节点或自动测速，无需改动。
 
-规则只匹配 [清单](./rules/ip-check.list) 中的精确主机名，不改变 IP111 / IP233 国内外对比探针的分流，也不接管 Cloudflare 等共享域名。多卡片工具应看站点自有的回显结果；DNS、WebRTC 和其它网站的测试结果可能对应不同出口。同一主机名也可能被 DDNS 等后台程序调用，域名规则不会区分这些用途。
+**应用内置检测同样使用「全球手动」：**
+
+- **Clash Verge Rev 首页「IP 信息」**：已纳入 [v2.5.10 的检测服务](https://github.com/clash-verge-rev/clash-verge-rev/blob/v2.5.10/src/services/api.ts#L41-L139)，包括 `ip.api.skk.moe`。客户端自身的检测请求须经系统代理或 TUN 等方式进入 Mihomo。
+- **FlClash 仪表盘出口 IP**：收录了 `api.country.is`、旧版使用的 `api.myip.com` 等专用 API。FlClash 0.9.x [内核探针](https://github.com/concord-net/FlClash/blob/v0.9.5/core/probe.go#L56-L92) 访问 `www.cloudflare.com/cdn-cgi/trace` 时，按 `INNER`、TCP、精确主机名和端口 443 四项限定出口；普通 Cloudflare 网页和 DNS 规则不变。
+
+使用规则模式并启动代理后，给「全球手动」和「国外流量」选择不同出口，再刷新应用内的 IP 卡片。只切换「国外流量」不应改变检测结果。客户端未启用代理时的直连检测、指定单个节点的检测、绕过 Mihomo 的请求及全局/直连模式，不由这条规则接管。
+
+网页和专用 API 只匹配[清单](./rules/ip-check.list)中的精确主机名，不改变 IP111 / IP233 国内外对比探针，也不整体接管 Cloudflare 等共享域名。多卡片工具应看站点自有的回显结果；DNS、WebRTC 和其它网站的测试结果可能对应不同出口。同一主机名也可能被 DDNS 等后台程序调用，域名规则不会区分这些用途。
 
 ---
 
@@ -630,7 +638,7 @@ FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 D
 
 | 项目 | Clash Verge Rev | FlClash |
 | --- | --- | --- |
-| 固定组 + 地区组 / 主规则 / `SKULL_*` Rule Providers | 18–36 / 65 / 43 | 18–36 / 67 / 43 |
+| 固定组 + 地区组 / 主规则 / `SKULL_*` Rule Providers | 18–36 / 65 / 43 | 18–36 / 69 / 43 |
 | 地区自动测速组 | 0–9 个，全部隐藏 | 同 Clash Verge Rev |
 | 自动测速间隔 | 600s | 600s |
 | 节点排序 | 地区分桶 + 订阅原顺序 | 同一套逻辑，兼容 QuickJS |
@@ -640,6 +648,7 @@ FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 D
 | TUN | 为缺失项补默认值，不强制开启 | 不覆写 `config.tun`，App 管理 |
 | Fake-IP Filter | 补丁 + blacklist + 基础项 + Windows 检测 | 同 Clash Verge Rev |
 | 系统校时直连 | 不追加专门规则 | pool 域名与 UDP/123 直连，pool 使用国内 DoH |
+| 应用内置出口 IP | 使用共享精确域名清单 | 共享清单，加 `INNER` TCP/443 Cloudflare 探针规则 |
 | 选择持久化 | `profile.store-selected` | App 保存并恢复选择 |
 
 客户端会在脚本执行之后继续应用自身设置，最终生效值应结合 App 和订阅覆写检查。
@@ -832,7 +841,7 @@ python tests/quickjs_check.py
 node tests/mihomo-ci.js "$RUNNER_TEMP/mihomo/mihomo"
 ```
 
-测试配置使用示例地址和假密码，CI 下载固定版本的 Mihomo。`-t` 校验保留原组类型、规则和 DNS 结构的合成配置。成员检查关闭 DNS 和入站，使用 `MATCH,REJECT`。分流检查保留生成的规则和 DNS policy，使用回环 SOCKS、DNS 和 HTTP 服务验证 IP 检测独立跟随手选节点、UDP 拒绝、规则优先级、DNS 选路及规则更新。每个临时内核在 `finally` 中停止并等待回收，失败时上传合成配置和日志。
+测试配置使用示例地址和假密码，CI 下载固定版本的 Mihomo。`-t` 校验保留原组类型、规则和 DNS 结构的合成配置。成员检查关闭 DNS 和入站，使用 `MATCH,REJECT`。分流检查保留生成的规则和 DNS policy，使用回环 SOCKS、DNS 和 HTTP 服务验证 IP 检测独立跟随手选节点、UDP 拒绝、规则优先级、DNS 选路及规则更新。FlClash 探针规则另用内核 `INNER` TCP 拨号和普通 HTTP CONNECT 做同主机对照，不运行客户端界面。每个临时内核在 `finally` 中停止并等待回收，失败时上传合成配置和日志。
 
 回环检查验证固定内核的行为。设备上的远端规则下载、节点连接、TUN 和客户端覆写仍需实测。结构图展示保留全部 9 个地区时的策略组顺序和默认值。
 

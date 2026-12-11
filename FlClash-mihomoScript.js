@@ -1,5 +1,5 @@
 // FlClash 扩展脚本（Android / Windows / macOS / Linux）
-// Version: 2026.12.11-r2
+// Version: 2026.12.11-r3
 // 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；地区聚合（自动测速 + 手动节点，按订阅实际地区动态出现）。
 // 用法：新建脚本并粘贴全文；当前订阅 -> 扩展/覆写 -> 脚本，选中本脚本。
 // 在客户端使用规则模式，关闭 DNS 覆写及“追加系统 DNS”；TUN/VPN 由 FlClash 管理。
@@ -679,13 +679,14 @@ function main(config) {
       payload: [
         "2026.ip138.com", "2ip.io", "4.ident.me", "4.ipcheck.ing", "4.ipw.cn", "4.tnedi.me",
         "6.ident.me", "6.ipchaxun.net", "6.ipcheck.ing", "6.ipw.cn", "6.tnedi.me", "64.ipcheck.ing",
-        "any.ident.me", "api-ipv4.ip.sb", "api-ipv6.ip.sb", "api.ip.sb", "api.ipapi.is",
-        "api.ipify.org", "api.ipquery.io", "api.seeip.org", "api6.ipify.org", "api64.ipify.org",
+        "any.ident.me", "api-ipv4.ip.sb", "api-ipv6.ip.sb", "api.country.is", "api.ip.sb",
+        "api.ipapi.is", "api.ipify.org", "api.ipquery.io", "api.myip.com", "api.seeip.org",
+        "api6.ipify.org", "api64.ipify.org",
         "browserleaks.com", "browserleaks.io", "browserscan.net", "checkip.amazonaws.com",
         "checkip.dyndns.org", "cip.cc", "cleanip.io", "dnsleak.com", "dnsleaktest.com",
         "ds6.probe.whatismyipaddress.com", "get.geojs.io", "icanhazip.com", "ident.me",
         "ifconfig.co", "ifconfig.es", "ifconfig.io", "ifconfig.me", "ip-api.com", "ip-lookup.net",
-        "ip.cn", "ip.me", "ip.ping0.cc", "ip.sb", "ip.skk.moe", "ip.tool.chinaz.com",
+        "ip.api.skk.moe", "ip.cn", "ip.me", "ip.ping0.cc", "ip.sb", "ip.skk.moe", "ip.tool.chinaz.com",
         "ip123.in", "ip138.com", "ipapi.co", "ipchacha.cc", "ipchacha.cn", "ipcheck.ing",
         "ipchicken.com", "ipcom.cc", "ipecho.net", "iphey.com", "ipinfo.app", "ipinfo.cv",
         "ipinfo.io", "ipjiance.com", "iplark.com", "ipleak.net", "iplocation.io", "ipok.io",
@@ -1078,6 +1079,9 @@ function main(config) {
     // 域名规则覆盖 pool 及其子域名；仅 UDP/123 直连，兼容其他校时服务器与 IP 请求。
     "DOMAIN-SUFFIX,pool.ntp.org,DIRECT",
     "AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT",
+
+    // FlClash 0.9.x 出口 IP 探针是 INNER TCP；不接管浏览器访问或 Cloudflare DNS。
+    ...requireProxy("AND,((IN-TYPE,INNER),(NETWORK,TCP),(DOMAIN,www.cloudflare.com),(DST-PORT,443))", "全球手动"),
 
     // 公网 IP 检测直接使用「全球手动」的当前节点，不经「国外流量」。
     ...requireProxy("RULE-SET,SKULL_IPCheck", "全球手动"),

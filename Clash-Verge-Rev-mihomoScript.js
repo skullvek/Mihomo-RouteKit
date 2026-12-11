@@ -1,5 +1,5 @@
 // Clash Verge Rev 全局扩展脚本
-// Version: 2026.12.11-r2
+// Version: 2026.12.11-r3
 // 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；地区聚合（自动测速 + 手动节点，按订阅实际地区动态出现）。
 // 用法：订阅 -> 全局扩展脚本（Script）
 
@@ -705,13 +705,14 @@ function main(config, profileName) {
       payload: [
         "2026.ip138.com", "2ip.io", "4.ident.me", "4.ipcheck.ing", "4.ipw.cn", "4.tnedi.me",
         "6.ident.me", "6.ipchaxun.net", "6.ipcheck.ing", "6.ipw.cn", "6.tnedi.me", "64.ipcheck.ing",
-        "any.ident.me", "api-ipv4.ip.sb", "api-ipv6.ip.sb", "api.ip.sb", "api.ipapi.is",
-        "api.ipify.org", "api.ipquery.io", "api.seeip.org", "api6.ipify.org", "api64.ipify.org",
+        "any.ident.me", "api-ipv4.ip.sb", "api-ipv6.ip.sb", "api.country.is", "api.ip.sb",
+        "api.ipapi.is", "api.ipify.org", "api.ipquery.io", "api.myip.com", "api.seeip.org",
+        "api6.ipify.org", "api64.ipify.org",
         "browserleaks.com", "browserleaks.io", "browserscan.net", "checkip.amazonaws.com",
         "checkip.dyndns.org", "cip.cc", "cleanip.io", "dnsleak.com", "dnsleaktest.com",
         "ds6.probe.whatismyipaddress.com", "get.geojs.io", "icanhazip.com", "ident.me",
         "ifconfig.co", "ifconfig.es", "ifconfig.io", "ifconfig.me", "ip-api.com", "ip-lookup.net",
-        "ip.cn", "ip.me", "ip.ping0.cc", "ip.sb", "ip.skk.moe", "ip.tool.chinaz.com",
+        "ip.api.skk.moe", "ip.cn", "ip.me", "ip.ping0.cc", "ip.sb", "ip.skk.moe", "ip.tool.chinaz.com",
         "ip123.in", "ip138.com", "ipapi.co", "ipchacha.cc", "ipchacha.cn", "ipcheck.ing",
         "ipchicken.com", "ipcom.cc", "ipecho.net", "iphey.com", "ipinfo.app", "ipinfo.cv",
         "ipinfo.io", "ipjiance.com", "iplark.com", "ipleak.net", "iplocation.io", "ipok.io",

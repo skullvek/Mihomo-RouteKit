@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const {execFileSync} = require('node:child_process');
 const {performance} = require('node:perf_hooks');
-const {ROOT, SCRIPTS, readRuleList} = require('./helpers');
+const {ROOT, SCRIPTS, FLCLASH_TRACE, readRuleList} = require('./helpers');
 const {node} = require('./repair-cases');
 const BASELINE = '3b869b557381110754b8768b39d104be63ee03b2';
 const PROXY_FALLBACK_SNAPSHOT = '9dc4b414cfe05b9c198a89618cee8dbf1aa0ede4';
@@ -70,7 +70,7 @@ const sources = new Map(SCRIPTS.map(file => [file, {
 
 // Apply only the reviewed routing, DNS and cold-start changes to historical output.
 // Dependency repairs have dedicated fixtures with their own Node, QuickJS and core assertions.
-function expectedRouting(output) {
+function expectedRouting(output, file) {
   if (!output.rules?.includes('RULE-SET,SKULL_CustomProxy,国外流量')) return output;
   const groups = output['proxy-groups'];
   const gemini = groups.findIndex(group => group.name === 'Gemini / NotebookLM');
@@ -85,7 +85,8 @@ function expectedRouting(output) {
   let guards = 0;
   output.rules = output.rules.flatMap(rule => {
     if (rule === 'RULE-SET,SKULL_CustomDirect,DIRECT') {
-      return ['RULE-SET,SKULL_IPCheck,全球手动', 'RULE-SET,SKULL_IPCheck,REJECT', rule];
+      const trace = file === SCRIPTS[1] ? [FLCLASH_TRACE + ',全球手动', FLCLASH_TRACE + ',REJECT'] : [];
+      return [...trace, 'RULE-SET,SKULL_IPCheck,全球手动', 'RULE-SET,SKULL_IPCheck,REJECT', rule];
     }
     const condition = rule.slice(0, rule.lastIndexOf(','));
     if (!guarded.has(condition)) return [rule];
@@ -185,7 +186,7 @@ for (const item of cases) {
   const oldRun = prepare(item.script, before);
   const newRun = prepare(item.script, after);
   const actual = newRun.run(item.input);
-  const expected = expectedRouting(oldRun.run(item.input));
+  const expected = expectedRouting(oldRun.run(item.input), item.script);
   assert.deepEqual(actual, expected, item.script + ': ' + item.label);
   if (expected.dns?.['nameserver-policy']) {
     assert.deepEqual(Object.keys(actual.dns['nameserver-policy']), Object.keys(expected.dns['nameserver-policy']));
@@ -202,7 +203,7 @@ for (const file of SCRIPTS) {
   const sequence = cases.filter(item => item.script === file).slice().reverse();
   for (const item of sequence) {
     const actual = newRun.run(item.input);
-    const expected = expectedRouting(oldRun.run(item.input));
+    const expected = expectedRouting(oldRun.run(item.input), file);
     assert.deepEqual(actual, expected, file + ': reused VM / ' + item.label);
     if (expected.dns?.['nameserver-policy']) {
       assert.deepEqual(Object.keys(actual.dns['nameserver-policy']), Object.keys(expected.dns['nameserver-policy']));

@@ -16,10 +16,12 @@
 any.ident.me
 api-ipv4.ip.sb
 api-ipv6.ip.sb
+api.country.is
 api.ip.sb
 api.ipapi.is
 api.ipify.org
 api.ipquery.io
+api.myip.com
 api.seeip.org
 api6.ipify.org
 api64.ipify.org
@@ -42,6 +44,7 @@ ifconfig.io
 ifconfig.me
 ip-api.com
 ip-lookup.net
+ip.api.skk.moe
 ip.cn
 ip.me
 ip.ping0.cc

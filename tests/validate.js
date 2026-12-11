@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const {SCRIPTS, fixture, readRuleList, execute} = require('./helpers');
+const {SCRIPTS, FLCLASH_TRACE, fixture, readRuleList, execute} = require('./helpers');
 const AI_INTERNATIONAL = '国产 AI 国际版';
 const INLINE_SKULL_PROVIDERS = new Set(['SKULL_IPCheck', 'SKULL_ChinaAIInternational']);
 const BUILTINS = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'PASS-RULE', 'COMPATIBLE', 'GLOBAL']);
@@ -109,7 +109,7 @@ for (const file of SCRIPTS) {
   });
   test(`${file}: mandatory proxy routes reject an unsupported UDP outbound before weaker matches`, () => {
     const {rules} = execute(file, fixture('direct-proxies'));
-    assert.equal(rules.length, file === SCRIPTS[0] ? 65 : 67);
+    assert.equal(rules.length, file === SCRIPTS[0] ? 65 : 69);
     const gemini = rules.filter(rule => rule.startsWith('DOMAIN-SUFFIX,') && rule.endsWith(',Gemini / NotebookLM'));
     assert.equal(gemini.length, 5);
     for (const rule of [...gemini, 'RULE-SET,SKULL_OpenAI,ChatGPT', 'RULE-SET,SKULL_Claude,Claude',
@@ -414,6 +414,18 @@ for (const file of SCRIPTS.slice(1)) {
     assert.ok(c.dns['fake-ip-filter'].includes('+.pool.ntp.org'));
     assert.ok(c.dns.nameserver.every(url => url.endsWith('#国外流量')));
   });
+  test(`${file}: only the inner TCP/443 Cloudflare probe follows 全球手动`, () => {
+    const c = execute(file, fixture('provider-only'), {noFromEntries: true});
+    const ipCheck = c.rules.indexOf('RULE-SET,SKULL_IPCheck,全球手动');
+    assert.deepEqual(c.rules.slice(ipCheck - 2, ipCheck), [
+      FLCLASH_TRACE + ',全球手动', FLCLASH_TRACE + ',REJECT'
+    ]);
+    assert.equal(c.rules[ipCheck - 3], 'AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT');
+    assert.deepEqual(c.rules.filter(rule => rule.includes('cloudflare.com')), [
+      FLCLASH_TRACE + ',全球手动', FLCLASH_TRACE + ',REJECT'
+    ]);
+    assert.ok(!Object.keys(c.dns['nameserver-policy']).some(key => key.includes('cloudflare.com')));
+  });
 }
 
 test('FlClash: client-owned settings are preserved without inventing defaults', () => {
@@ -434,16 +446,17 @@ test('FlClash: client-owned settings are preserved without inventing defaults', 
   assert.ok(!clean.dns.nameserver.some(url => url.startsWith('system')));
   assert.deepEqual(clean.dns['nameserver-policy']['rule-set:SKULL_Lan'], ['system']);
 });
-test('Clash Verge Rev / FlClash: defaults agree except system NTP direct routes', () => {
+test('Clash Verge Rev / FlClash: defaults agree except FlClash NTP and inner IP probe routes', () => {
   for (const name of ['direct-proxies', 'provider-only', 'mixed-provider']) {
     const a = execute(SCRIPTS[0], fixture(name));
     const b = execute(SCRIPTS[1], fixture(name), {noFromEntries: true});
     assert.deepEqual(a['proxy-groups'], b['proxy-groups']);
-    const androidNtp = new Set([
+    const flClashOnly = new Set([
       'DOMAIN-SUFFIX,pool.ntp.org,DIRECT',
-      'AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT'
+      'AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT',
+      FLCLASH_TRACE + ',全球手动', FLCLASH_TRACE + ',REJECT'
     ]);
-    assert.deepEqual(a.rules, b.rules.filter(rule => !androidNtp.has(rule)));
+    assert.deepEqual(a.rules, b.rules.filter(rule => !flClashOnly.has(rule)));
     assert.deepEqual(a['rule-providers'], b['rule-providers']);
     const {'+.pool.ntp.org': ntp, ...sharedPolicy} = b.dns['nameserver-policy'];
     assert.ok(ntp);
@@ -522,6 +535,11 @@ test('IP check list covers public IP hosts without capturing shared parents or c
   for (const host of ['ping0.cc', 'my.ippure.com', 'api-ipv6.ip.sb', '6.ipcheck.ing', 'ip.skk.moe',
     'www.ip138.com', 'myip.ipip.net', 'ip.tool.chinaz.com', 'ipinfo.io', 'api64.ipify.org',
     'checkip.amazonaws.com', 'browserleaks.com', 'ipv4.ipleak.net']) assert.ok(unique.has(host), host);
+  // The app cards can fall back to any of these dedicated services, not just their first source.
+  for (const host of ['api.country.is', 'api.ip.sb', 'api.ipapi.is', 'api.ipquery.io', 'api.myip.com',
+    'get.geojs.io', 'ident.me', 'ip-api.com', 'ip.api.skk.moe', 'ipapi.co', 'ipinfo.io', 'ipwho.is']) {
+    assert.ok(unique.has(host), 'built-in IP detection host: ' + host);
+  }
   for (const host of ['amazonaws.com', 'akamai.com', 'cloudflare.com', 'www.cloudflare.com', 'cloudflare-dns.com',
     'chinaz.com', 'tool.chinaz.com', 'ipip.net', 'geo.ipify.org', 'ip111.cn', 'us.ip111.cn', 'sspanel.net', 'ip233.cn',
     'ptest-1.ipcheck.ing', 'probe.ipleak.net', 'stun.l.google.com']) assert.ok(!unique.has(host), host);

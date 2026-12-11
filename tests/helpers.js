@@ -4,6 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const ROOT = path.resolve(__dirname, '..');
 const SCRIPTS = ['Clash-Verge-Rev-mihomoScript.js', 'FlClash-mihomoScript.js'];
+const FLCLASH_TRACE = 'AND,((IN-TYPE,INNER),(NETWORK,TCP),(DOMAIN,www.cloudflare.com),(DST-PORT,443))';
 function fixture(name) {
   return JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', name + '.json'), 'utf8'));
 }
@@ -21,4 +22,4 @@ function execute(file, input, options = {}) {
 
   return JSON.parse(vm.runInContext('JSON.stringify(main(input))', context, {timeout: 5000}));
 }
-module.exports = {ROOT, SCRIPTS, fixture, readRuleList, execute};
+module.exports = {ROOT, SCRIPTS, FLCLASH_TRACE, fixture, readRuleList, execute};
