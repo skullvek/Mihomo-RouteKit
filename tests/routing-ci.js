@@ -92,9 +92,21 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
   out.mode = 'rule';
   out['external-controller'] = '127.0.0.1:' + controller;
   out['mixed-port'] = inbound;
+  const ipCheck = 'ip-check.example';
+  const ipCheckDns = 'dns.ip-check.example';
+  out['rule-providers'].SKULL_IPCheck?.payload.push(ipCheck, ipCheckDns);
+  const otherHost = 'probe.' + ipCheck;
+  const otherDns = 'probe.' + ipCheckDns;
+  const aiGroup = '国产 AI 国际版';
+  const aiHost = 'ai-intl.example';
+  const aiDns = 'dns.ai-intl.example';
+  const cnAI = 'ai-cn.example';
+  const cnAIDns = 'dns.ai-cn.example';
+  out['rule-providers'].SKULL_ChinaAIInternational?.payload.push(aiHost, aiDns);
   const sets = {
     SKULL_Google: ['probe.ai.google.dev'], SKULL_Microsoft: ['xboxlive.com'], SKULL_Xbox: ['xboxlive.com'],
-    SKULL_China: ['+.today.ai', '+.qoder.com', 'dns.probe.ai.google.dev'],
+    SKULL_China: ['+.today.ai', '+.larksuite.com', 'dns.probe.ai.google.dev', ipCheck, ipCheckDns,
+      otherHost, otherDns, aiHost, aiDns, cnAI, cnAIDns],
     SKULL_Foreign: ['overseas.example']
   };
   for (const [name, domains] of Object.entries(sets)) fs.writeFileSync(out['rule-providers'][name].path, domains.join('\n') + '\n');
@@ -105,7 +117,7 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
   }
   const probes = [
     ['today.ai', /DomainSuffix\(today\.ai\) using REJECT/],
-    ['qoder.com', /RuleSet\(SKULL_CustomProxy\) using REJECT/],
+    ['larksuite.com', /RuleSet\(SKULL_CustomProxy\) using REJECT/],
     ['chatgpt.com', /RuleSet\(SKULL_OpenAI\) using REJECT/],
     ['claude.ai', /RuleSet\(SKULL_Claude\) using REJECT/],
     ['overseas.example', /RuleSet\(SKULL_Foreign\) using REJECT/],
@@ -114,6 +126,10 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     ['wise.com', /RuleSet\(SKULL_CustomDirect\) using DIRECT/],
     ['16688.store', /RuleSet\(SKULL_CustomDirect\) using DIRECT/],
     ['router.lan', /RuleSet\(SKULL_Lan\) using DIRECT/],
+    [ipCheck, /RuleSet\(SKULL_IPCheck\) using REJECT/],
+    [otherHost, /RuleSet\(SKULL_China\) using DIRECT/],
+    [aiHost, /RuleSet\(SKULL_ChinaAIInternational\) using REJECT/],
+    [cnAI, /RuleSet\(SKULL_China\) using DIRECT/],
     ['unclassified.example', /match Match using REJECT/i]
   ];
   out.hosts = Object.fromEntries([...probes.map(([host]) => host), 'next.example', 'new-proxy.example', 'fresh.today.ai'].map(host => [host, '127.0.0.1']));
@@ -125,10 +141,11 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
   try {
     const sink = await bindUDP(sockets);
     const dstPort = sink.address().port;
-    const [domestic, foreign, gemini, lan] = await Promise.all([2, 3, 4, 5].map(n => dnsResponder(n, sockets)));
+    const [domestic, foreign, gemini, lan, manual, aiInternational] = await Promise.all([2, 3, 4, 5, 6, 7].map(n => dnsResponder(n, sockets)));
     // Preserve policy order and differentiate its targets. All DNS transports stay on loopback.
-    const loopbackDns = urls => [urls[0] === 'system' ? lan : urls[0].endsWith('#DIRECT') ? domestic
-      : urls[0].endsWith('#Gemini / NotebookLM') ? gemini : foreign];
+    const dnsByGroup = new Map([['DIRECT', domestic], ['Gemini / NotebookLM', gemini],
+      ['全球手动', manual], [aiGroup, aiInternational]]);
+    const loopbackDns = urls => [urls[0] === 'system' ? lan : dnsByGroup.get(urls[0].split('#')[1]) ?? foreign];
     for (const [key, upstreams] of Object.entries(out.dns['nameserver-policy'])) {
       out.dns['nameserver-policy'][key] = loopbackDns(upstreams);
     }
@@ -154,6 +171,7 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
       assert.equal(proxies.NoUDP.udp, false);
       assert.equal(proxies['全球手动'].now, 'NoUDP');
       assert.equal(proxies['Gemini / NotebookLM'].now, 'RouteMarker');
+      assert.equal(proxies[aiGroup].now, '全球手动');
       assert.match(log, /initial rule provider SKULL_CustomDirect error/i);
       assert.match(log, /initial rule provider SKULL_Lan error/i);
       assert.match(log, /initial rule provider SKULL_CustomProxy error/i);
@@ -162,7 +180,8 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     });
     const resolver = new Resolver({timeout: 500, tries: 1});
     resolver.setServers(['127.0.0.1:' + dnsPort]);
-    for (const [host, result] of [['dns.probe.ai.google.dev', 4], ['dns.today.ai', 3], ['dns.qoder.com', 3], ['dns.wise.com', 2], ['dns.router.lan', 5]]) {
+    for (const [host, result] of [['dns.probe.ai.google.dev', 4], ['dns.today.ai', 3], ['dns.larksuite.com', 3],
+      ['dns.wise.com', 2], ['dns.router.lan', 5], [ipCheckDns, 6], [otherDns, 2], [aiDns, 7], [cnAIDns, 2]]) {
       await eventually('DNS ' + host, child, () => log, async () => {
         assert.deepEqual(await resolver.resolve4(host), ['127.0.0.' + result]);
       });
@@ -171,6 +190,40 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
       assert.match(log.split('\n').filter(line => line.includes(host + ':' + dstPort)).join('\n'), evidence);
     }));
     for (const [host, evidence] of probes) await checkRoute(host, evidence);
+    const select = (group, name) => request(endpoint + '/proxies/' + encodeURIComponent(group), {
+      method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name})
+    });
+    // Switch only the new AI group away from the manual/foreign NoUDP node.
+    await select('自动选择', 'RouteMarker');
+    await select(aiGroup, '自动选择');
+    const aiSelections = (await request(endpoint + '/proxies')).proxies;
+    assert.equal(aiSelections[aiGroup].now, '自动选择');
+    assert.equal(aiSelections['全球手动'].now, 'NoUDP');
+    assert.equal(aiSelections['国外流量'].now, '全球手动');
+    await checkRoute(aiHost, /RuleSet\(SKULL_ChinaAIInternational\) using 国产 AI 国际版\[RouteMarker\]/);
+
+    // IP checks still follow 全球手动, even when 国外流量 points elsewhere.
+    await select('自动选择', 'NoUDP');
+    await select('国外流量', '自动选择');
+    await select('全球手动', 'RouteMarker');
+    const proxies = (await request(endpoint + '/proxies')).proxies;
+    assert.equal(proxies['自动选择'].now, 'NoUDP');
+    assert.equal(proxies['国外流量'].now, '自动选择');
+    assert.equal(proxies['全球手动'].now, 'RouteMarker');
+    const manualRoute = /RuleSet\(SKULL_IPCheck\) using 全球手动\[RouteMarker\]/;
+    await checkRoute(ipCheck, manualRoute);
+    const tcp = net.createConnection(inbound, '127.0.0.1');
+    tcp.on('error', () => {});
+    try {
+      await once(tcp, 'connect', {signal: AbortSignal.timeout(5000)});
+      const target = ipCheck + ':' + dstPort;
+      tcp.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`);
+      await eventually('TCP ' + ipCheck, child, () => log, () => {
+        assert.match(log.split('\n').filter(line => line.includes('[TCP]') && line.includes(target)).join('\n'), manualRoute);
+      });
+    } finally {
+      tcp.destroy();
+    }
     setDirectAvailable();
     await request(endpoint + '/providers/rules/SKULL_CustomDirect', {method: 'PUT'});
     await checkRoute('next.example', /RuleSet\(SKULL_CustomDirect\) using DIRECT/);

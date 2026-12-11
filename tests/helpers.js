@@ -7,6 +7,10 @@ const SCRIPTS = ['Clash-Verge-Rev-mihomoScript.js', 'FlClash-mihomoScript.js'];
 function fixture(name) {
   return JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', name + '.json'), 'utf8'));
 }
+function readRuleList(name) {
+  return fs.readFileSync(path.join(ROOT, 'rules', name), 'utf8')
+    .split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'));
+}
 function execute(file, input, options = {}) {
   const context = vm.createContext({
     input: JSON.parse(JSON.stringify(input)),
@@ -17,4 +21,4 @@ function execute(file, input, options = {}) {
 
   return JSON.parse(vm.runInContext('JSON.stringify(main(input))', context, {timeout: 5000}));
 }
-module.exports = {ROOT, SCRIPTS, fixture, execute};
+module.exports = {ROOT, SCRIPTS, fixture, readRuleList, execute};

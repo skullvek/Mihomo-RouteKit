@@ -1,5 +1,5 @@
 // Clash Verge Rev 全局扩展脚本
-// Version: 2026.12.10-r1
+// Version: 2026.12.11-r2
 // 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；地区聚合（自动测速 + 手动节点，按订阅实际地区动态出现）。
 // 用法：订阅 -> 全局扩展脚本（Script）
 
@@ -131,6 +131,8 @@ function main(config, profileName) {
       "https://fastly.jsdelivr.net/gh/lobehub/lobe-icons@master/packages/static-png/light/claude-color.png",
     gemini:
       "https://fastly.jsdelivr.net/gh/lobehub/lobe-icons@master/packages/static-png/light/gemini-color.png",
+    chinaAIInternational:
+      "https://fastly.jsdelivr.net/gh/0xWans/Qure@master/IconSet/Color/AI.png",
 
     google:
       "https://fastly.jsdelivr.net/gh/0xWans/Qure@master/IconSet/Color/Google_Search.png",
@@ -442,7 +444,7 @@ function main(config, profileName) {
 
   const IP_BASE = `${RULESET_HOST}@${RULESET_REF}/geo/geoip/`;
 
-  // Rule Provider 属于境外资源，显式经“国外流量”下载，避免更新规则集时出现额外直连路径。
+  // 远端 Rule Provider 显式经“国外流量”下载，避免更新规则集时出现额外直连路径。
   // 若代理暂时不可用，Mihomo 会继续使用本地已缓存的规则集；首次运行仍需至少一个可用代理节点。
   const RULESET_DOWNLOAD_PROXY = "国外流量";
 
@@ -459,7 +461,7 @@ function main(config, profileName) {
   });
 
   // 自维护的小型域名补丁：domain/text 同时支持分流和 DNS rule-set 引用。
-  // 使用 Raw 地址避免 CDN 的分支缓存延迟；热修复只需修改 rules/*.list。
+  // 使用 Raw 地址避免 CDN 的分支缓存延迟；这三份补丁可独立热更新。
   const CUSTOM_RULE_BASE =
     "https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/rules/";
   const customDomainProvider = (file, payload) => ({
@@ -518,6 +520,7 @@ function main(config, profileName) {
   }
 
   // AI 不提供 DIRECT，也不引用任何可切换到 DIRECT 的上级组，避免间接直连。
+  const CHINA_AI_INTERNATIONAL_GROUP = "国产 AI 国际版";
   const AI_OPTIONS = [
     "全球手动",
     "自动选择",
@@ -604,6 +607,7 @@ function main(config, profileName) {
     aiSelect("ChatGPT", ICON.chatgpt),
     aiSelect("Claude", ICON.claude),
     aiSelect("Gemini / NotebookLM", ICON.gemini),
+    aiSelect(CHINA_AI_INTERNATIONAL_GROUP, ICON.chinaAIInternational),
 
     // 3. 常用国际服务
     serviceSelect("Google", ICON.google),
@@ -691,7 +695,60 @@ function main(config, profileName) {
     SKULL_TelegramIP: ipProvider("telegram.mrs"),
     SKULL_MetaIP: ipProvider("facebook.mrs"),
     SKULL_XIP: ipProvider("twitter.mrs"),
-    SKULL_NetflixIP: ipProvider("netflix.mrs")
+    SKULL_NetflixIP: ipProvider("netflix.mrs"),
+
+    // 与 rules/ip-check.list 同步。只匹配精确主机名，不依赖远端规则或缓存。
+    SKULL_IPCheck: {
+      type: "inline",
+      behavior: "domain",
+      format: "text",
+      payload: [
+        "2026.ip138.com", "2ip.io", "4.ident.me", "4.ipcheck.ing", "4.ipw.cn", "4.tnedi.me",
+        "6.ident.me", "6.ipchaxun.net", "6.ipcheck.ing", "6.ipw.cn", "6.tnedi.me", "64.ipcheck.ing",
+        "any.ident.me", "api-ipv4.ip.sb", "api-ipv6.ip.sb", "api.ip.sb", "api.ipapi.is",
+        "api.ipify.org", "api.ipquery.io", "api.seeip.org", "api6.ipify.org", "api64.ipify.org",
+        "browserleaks.com", "browserleaks.io", "browserscan.net", "checkip.amazonaws.com",
+        "checkip.dyndns.org", "cip.cc", "cleanip.io", "dnsleak.com", "dnsleaktest.com",
+        "ds6.probe.whatismyipaddress.com", "get.geojs.io", "icanhazip.com", "ident.me",
+        "ifconfig.co", "ifconfig.es", "ifconfig.io", "ifconfig.me", "ip-api.com", "ip-lookup.net",
+        "ip.cn", "ip.me", "ip.ping0.cc", "ip.sb", "ip.skk.moe", "ip.tool.chinaz.com",
+        "ip123.in", "ip138.com", "ipapi.co", "ipchacha.cc", "ipchacha.cn", "ipcheck.ing",
+        "ipchicken.com", "ipcom.cc", "ipecho.net", "iphey.com", "ipinfo.app", "ipinfo.cv",
+        "ipinfo.io", "ipjiance.com", "iplark.com", "ipleak.net", "iplocation.io", "ipok.io",
+        "ippure.com", "ipsuper.com", "iptoushi.com", "ipure.dev", "ipv4.icanhazip.com",
+        "ipv4.ip.sb", "ipv4.ipleak.net", "ipv4.ping0.cc", "ipv4.seeip.org", "ipv4.wtfismyip.com",
+        "ipv6-test.com", "ipv6.icanhazip.com", "ipv6.ip.sb", "ipv6.ipleak.net", "ipv6.ping0.cc",
+        "ipv6.seeip.org", "ipv6.wtfismyip.com", "ipv6ajax.showmyip.com", "ipw.cn", "ipwho.is",
+        "ipx.ac", "m.ip138.com", "my.ippure.com", "myexternalip.com", "myip.com", "myip.ipip.net",
+        "myip.la", "myip4.ipip.net", "ping0.cc", "pixelscan.net", "showmyip.com", "tnedi.me",
+        "todetect.cn", "v4.ident.me", "v4.ipv6-test.com", "v4v6.ipv6-test.com", "v6.ident.me",
+        "v6.ipv6-test.com", "whatismyip.akamai.com", "whatismyip.com", "whatismyipaddress.com",
+        "whatismyv6.com", "whoer.net", "wtfismyip.com", "www.browserscan.net", "www.cip.cc",
+        "www.dnsleaktest.com", "www.ident.me", "www.ip.cn", "www.ip138.com", "www.iplocation.net",
+        "www.iptoushi.com", "www.myip.com", "www.myip.la", "www.showmyip.com", "www.todetect.cn",
+        "www.whatismyip.com", "www.whatismypublicip.com"
+      ]
+    },
+
+    // 与 rules/ai-international.list 同步。仅收录已核实的国际版精确主机名。
+    SKULL_ChinaAIInternational: {
+      type: "inline",
+      behavior: "domain",
+      format: "text",
+      payload: [
+        "account.minimax.io", "agent.minimax.io", "ap-northeast-1.maas.qwencloudapi.com",
+        "ap-southeast-1.maas.qwencloudapi.com", "api.coze.com", "api.minimax.io", "api.moonshot.ai",
+        "api.z.ai", "api1.qoder.sh", "api2.qoder.sh", "api3.qoder.sh", "chat.qwen.ai", "chat.z.ai",
+        "code.minimax.io", "codebuddy.ai", "coding-intl.dashscope.aliyuncs.com", "coze.com",
+        "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com", "docs.qoder.com", "docs.qwencloud.com",
+        "docs.trae.ai", "docs.z.ai", "eu-central-1.maas.qwencloudapi.com", "home.qwencloud.com",
+        "platform.kimi.ai", "platform.minimax.io", "platform.moonshot.ai", "qoder.com", "qwen.ai",
+        "solo.trae.ai", "token-plan.ap-southeast-1.maas.aliyuncs.com", "token-plan.maas.qwencloudapi.com",
+        "trae-api-sg.mchost.guru", "trae.ai", "us-east-1.maas.qwencloudapi.com", "work.trae.ai",
+        "workbuddy.ai", "www.codebuddy.ai", "www.coze.com", "www.qwencloud.com", "www.trae.ai",
+        "www.workbuddy.ai", "z.ai"
+      ]
+    }
   };
 
   config["rule-providers"] = {
@@ -1022,7 +1079,7 @@ function main(config, profileName) {
   const CRITICAL_PROXY_SUFFIXES = ["today.ai"];
   // 内核会跳过不支持 UDP 的出站，紧随其后的同条件规则负责拒绝。
   const requireProxy = (condition, group) => [`${condition},${group}`, `${condition},REJECT`];
-  // 优先级：LAN → 进程 → AI / 核心代理 → 自定义直连/代理补丁 → 服务 → 中国域名 → 国外域名 → IP → MATCH
+  // 优先级：LAN → 进程 → AI / 核心代理 → IP 检测 → 自定义直连/代理补丁 → 服务 → 中国域名 → 国外域名 → IP → MATCH
   // NotebookLM / Gemini 必须早于通用 Google。
   config.rules = [
     // LAN
@@ -1038,9 +1095,13 @@ function main(config, profileName) {
     ...requireProxy("RULE-SET,SKULL_OpenAI", "ChatGPT"),
     ...requireProxy("RULE-SET,SKULL_Claude", "Claude"),
     ...requireProxy("RULE-SET,SKULL_Gemini", GEMINI_GROUP),
+    ...requireProxy("RULE-SET,SKULL_ChinaAIInternational", CHINA_AI_INTERNATIONAL_GROUP),
     ...CRITICAL_PROXY_SUFFIXES.flatMap((domain) => requireProxy(`DOMAIN-SUFFIX,${domain}`, "国外流量")),
 
-    // LAN / AI 保护规则先匹配；补丁可纠正其后的服务与国内外通用分类。
+    // 公网 IP 检测直接使用「全球手动」的当前节点，不经「国外流量」。
+    ...requireProxy("RULE-SET,SKULL_IPCheck", "全球手动"),
+
+    // 补丁可纠正其后的服务与国内外通用分类。
     "RULE-SET,SKULL_CustomDirect,DIRECT",
     ...requireProxy("RULE-SET,SKULL_CustomProxy", "国外流量"),
 
@@ -1182,7 +1243,9 @@ function main(config, profileName) {
       "rule-set:SKULL_OpenAI": proxyDns("ChatGPT"),
       "rule-set:SKULL_Claude": proxyDns("Claude"),
       "rule-set:SKULL_Gemini": proxyDns(GEMINI_GROUP),
+      "rule-set:SKULL_ChinaAIInternational": proxyDns(CHINA_AI_INTERNATIONAL_GROUP),
       ...criticalProxyDns,
+      "rule-set:SKULL_IPCheck": proxyDns("全球手动"),
       "rule-set:SKULL_CustomDirect": [...DOMESTIC_DNS],
       "rule-set:SKULL_CustomProxy": proxyDns("国外流量"),
       "rule-set:SKULL_China": [...DOMESTIC_DNS],

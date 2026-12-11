@@ -82,6 +82,8 @@ function fullConfig(output, directory, origin) {
   fs.writeFileSync(domainFile, '+.synthetic.example\n');
   fs.writeFileSync(ipFile, '192.0.2.0/24\n');
   for (const [name, provider] of Object.entries(out['rule-providers'] || {})) {
+    // Exercise the actual built-in payload; only non-inline sets need synthetic files.
+    if (provider.type === 'inline') continue;
     out['rule-providers'][name] = {type: 'file', behavior: provider.behavior, format: 'text',
       path: provider.behavior === 'ipcidr' ? ipFile : domainFile};
     // Each provider needs an independent path (Mihomo rejects shared cache paths).

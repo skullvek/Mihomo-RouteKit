@@ -7,14 +7,17 @@ const path = require('node:path');
 const vm = require('node:vm');
 const {execFileSync} = require('node:child_process');
 const {performance} = require('node:perf_hooks');
-const {ROOT, SCRIPTS} = require('./helpers');
+const {ROOT, SCRIPTS, readRuleList} = require('./helpers');
 const {node} = require('./repair-cases');
 const BASELINE = '3b869b557381110754b8768b39d104be63ee03b2';
 const PROXY_FALLBACK_SNAPSHOT = '9dc4b414cfe05b9c198a89618cee8dbf1aa0ede4';
 const baselineOnly = process.argv.includes('--baseline-only');
 if (!process.env.CI) throw new Error('Performance/equivalence audit runs in cloud CI only');
 const fallbackPayload = execFileSync('git', ['show', `${PROXY_FALLBACK_SNAPSHOT}:rules/proxy.list`], {cwd: ROOT, encoding: 'utf8'})
-  .split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'));
+  .split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('#'));
+const ipCheckPayload = readRuleList('ip-check.list');
+const aiInternationalPayload = readRuleList('ai-international.list');
+const aiInternationalGroup = '国产 AI 国际版';
 
 function prepare(file, source, metrics) {
   const diagnostics = [];
@@ -69,6 +72,11 @@ const sources = new Map(SCRIPTS.map(file => [file, {
 // Dependency repairs have dedicated fixtures with their own Node, QuickJS and core assertions.
 function expectedRouting(output) {
   if (!output.rules?.includes('RULE-SET,SKULL_CustomProxy,国外流量')) return output;
+  const groups = output['proxy-groups'];
+  const gemini = groups.findIndex(group => group.name === 'Gemini / NotebookLM');
+  assert.ok(gemini >= 0);
+  groups.splice(gemini + 1, 0, {...groups[gemini], name: aiInternationalGroup,
+    icon: 'https://fastly.jsdelivr.net/gh/0xWans/Qure@master/IconSet/Color/AI.png'});
   const geminiDomains = ['notebooklm.google', 'notebooklm.google.com', 'aistudio.google.com',
     'ai.google.dev', 'generativelanguage.googleapis.com'];
   const guarded = new Set([...geminiDomains.map(domain => 'DOMAIN-SUFFIX,' + domain),
@@ -76,11 +84,17 @@ function expectedRouting(output) {
   assert.equal(output.rules.at(-1), 'MATCH,漏网之鱼');
   let guards = 0;
   output.rules = output.rules.flatMap(rule => {
+    if (rule === 'RULE-SET,SKULL_CustomDirect,DIRECT') {
+      return ['RULE-SET,SKULL_IPCheck,全球手动', 'RULE-SET,SKULL_IPCheck,REJECT', rule];
+    }
     const condition = rule.slice(0, rule.lastIndexOf(','));
     if (!guarded.has(condition)) return [rule];
     guards += 1;
     const guardedRule = [rule, condition + ',REJECT'];
-    if (condition === 'RULE-SET,SKULL_Gemini') guardedRule.push('DOMAIN-SUFFIX,today.ai,国外流量', 'DOMAIN-SUFFIX,today.ai,REJECT');
+    if (condition === 'RULE-SET,SKULL_Gemini') guardedRule.push(
+      `RULE-SET,SKULL_ChinaAIInternational,${aiInternationalGroup}`, 'RULE-SET,SKULL_ChinaAIInternational,REJECT',
+      'DOMAIN-SUFFIX,today.ai,国外流量', 'DOMAIN-SUFFIX,today.ai,REJECT'
+    );
     return guardedRule;
   });
   assert.equal(guards, guarded.size);
@@ -90,8 +104,17 @@ function expectedRouting(output) {
   output.dns['nameserver-policy'] = {
     'rule-set:SKULL_Lan': lan,
     ...Object.fromEntries(geminiDomains.map(domain => ['+.' + domain, policy['rule-set:SKULL_Gemini']])),
-    ...Object.fromEntries(Object.entries(policy).flatMap(([key, value]) => key === 'rule-set:SKULL_Gemini'
-      ? [[key, value], ['+.today.ai', policy['rule-set:SKULL_CustomProxy']]] : [[key, value]]))
+    ...Object.fromEntries(Object.entries(policy).flatMap(([key, value]) => {
+      if (key === 'rule-set:SKULL_Gemini') return [
+        [key, value], ['rule-set:SKULL_ChinaAIInternational', [
+          `https://1.1.1.1/dns-query#${aiInternationalGroup}`, `https://8.8.8.8/dns-query#${aiInternationalGroup}`
+        ]], ['+.today.ai', policy['rule-set:SKULL_CustomProxy']]
+      ];
+      if (key === 'rule-set:SKULL_CustomDirect') return [
+        ['rule-set:SKULL_IPCheck', ['https://1.1.1.1/dns-query#全球手动', 'https://8.8.8.8/dns-query#全球手动']], [key, value]
+      ];
+      return [[key, value]];
+    }))
   };
   const providers = output['rule-providers'];
   providers.SKULL_Lan.payload = ['localhost', '+.lan', '+.local', '+.home.arpa'];
@@ -99,6 +122,8 @@ function expectedRouting(output) {
   providers.SKULL_CustomProxy.payload = fallbackPayload;
   providers.SKULL_OpenAI.payload = ['+.openai.com', '+.chatgpt.com'];
   providers.SKULL_Claude.payload = ['+.anthropic.com', '+.claude.ai'];
+  providers.SKULL_IPCheck = {type: 'inline', behavior: 'domain', format: 'text', payload: ipCheckPayload};
+  providers.SKULL_ChinaAIInternational = {type: 'inline', behavior: 'domain', format: 'text', payload: aiInternationalPayload};
   return output;
 }
 

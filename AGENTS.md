@@ -10,7 +10,7 @@
 
 脚本保留订阅里的 `proxies` / `proxy-providers`，**重建**主策略组、主分流规则和整段 DNS，并合并本项目的 Rule Providers。保留 `sub-rules` 并解析其出站依赖。因此换机场通常不用改脚本。
 
-每次执行产出：**17 个固定主策略组 + 每个已确认有节点的地区 2 组**（可见聚合组 + 隐藏 `url-test`；9 个地区全有时共 35 组，单地区机场 19 组，节点清单未知则保留全部地区）、**41 个 `SKULL_*` Rule Provider**（38 个上游 `.mrs` 经 jsDelivr `@meta` + 3 个自维护 `domain/text` 经 Raw）、**61 / 63 条主分流规则**（Clash Verge Rev / FlClash）、完整 `dns` 段。
+每次执行产出：**18 个固定主策略组 + 每个已确认有节点的地区 2 组**（可见聚合组 + 隐藏 `url-test`；9 个地区全有时共 36 组，单地区机场 20 组，节点清单未知则保留全部地区）、**43 个 `SKULL_*` Rule Provider**（38 个上游 `.mrs` 经 jsDelivr `@meta` + 3 个自维护 `domain/text` 经 Raw + 2 个内置规则集）、**65 / 67 条主分流规则**（Clash Verge Rev / FlClash）、完整 `dns` 段。
 
 ## 2. 目录地图
 
@@ -21,6 +21,8 @@
 | `rules/direct.list` | `SKULL_CustomDirect`，先于 CN 分类直连 | 只写域名，一行一个 |
 | `rules/proxy.list` | `SKULL_CustomProxy`，先于 CN 分类走 `国外流量` | 同上 |
 | `rules/fake-ip-filter.list` | `SKULL_FakeIPFilter`，仅排除 Fake-IP | 不改变直连/代理去向 |
+| `rules/ip-check.list` | `SKULL_IPCheck`，公网 IP 检测直接走 `全球手动` | 只写精确主机名；同步两份脚本的内置 payload，无远端下载 |
+| `rules/ai-international.list` | `SKULL_ChinaAIInternational`，独立走 `国产 AI 国际版` | 只写核实的国际版精确主机名；同步两份脚本的内置 payload |
 | `tests/validate.js` | `node --test` 回归 | 契约、地区裁剪、两端一致性、规则文件格式 |
 | `tests/fixtures/*.json` | 5 份合成订阅 | 全部假数据，**不得写入真实订阅** |
 | `tests/repair.test.js` / `tests/repair-cases.js` | 审计行为回归与共享合成输入 | 含依赖循环、同名与子规则引用；先补回归再改生产脚本 |
@@ -42,7 +44,7 @@
    | --- | --- | --- | --- |
    | `全球手动` / `自动选择` / `国外流量` | `select` / `url-test` / `select` | 无 `DIRECT` | 首位 / 全节点测速 / **`default-selected: 全球手动`** |
    | `漏网之鱼` | `select` | `国外流量`→`全球手动`→`自动选择`→`DIRECT` | `国外流量` |
-   | AI 三组 | `select` | 全球手动 / 自动选择 / 订阅实际地区的聚合组 | **`default-selected: 全球手动`**，无 `DIRECT` |
+   | AI 四组（含国产 AI 国际版） | `select` | 全球手动 / 自动选择 / 订阅实际地区的聚合组 | **`default-selected: 全球手动`**，无 `DIRECT` |
    | Google / GitHub / X / YouTube / 流媒体 / Telegram / WhatsApp | `select` | 上述 + `DIRECT` | **`default-selected: 全球手动`** |
    | Microsoft / Apple / 游戏平台 | `select` | 同上 | **`default-selected: DIRECT`** |
    | 地区聚合 1–9 | `select` | 该地区隐藏自动组 + 该地区全部节点；**完整且可确认的清单里没有该地区节点时不建组；未知时保留全部地区**；归属只看节点名第一个 `｜` / `|` 之前的部分，中转标签不参与判定 | 首位 |
@@ -50,13 +52,13 @@
 
    `default-selected` 是字符串成员名；`select` 组没有它就从选项第一项开始。改动默认值时必须在 `tests/validate.js` 的 `core design contracts` 里加断言。
 5. **规则顺序固定**（UDP 遇到不支持 UDP 的出站会继续匹配）：
-   LAN → 2 条 `PROCESS-NAME`（WhatsApp，进程查找有效时）→ NotebookLM/Gemini 固定后缀 → OpenAI/Claude/Gemini → 本地核心代理后缀 →（仅 FlClash）`pool.ntp.org` 与 UDP/123 → `SKULL_CustomDirect` → `SKULL_CustomProxy` → `apple@cn` / `microsoft@cn` / 国内游戏与下载 CDN → 7 个游戏平台 → 10 个服务组 → `cn` → `geolocation-!cn` → 6 条 IP（`no-resolve`）→ China IP → `MATCH,漏网之鱼`。
-   AI、本地核心代理后缀、代理补丁及 `geolocation-!cn` 每条路由后紧接同条件 `REJECT`；末尾仍保留 `MATCH,REJECT`。不要改变普通服务组可选 `DIRECT` 的契约。改顺序前先核对重叠域名。
-6. **DNS 结构**：fake-ip `198.18.0.1/16` + `blacklist`（只继承订阅中同为 blacklist 的 filter）；国内域名/自定义直连走国内 DoH `#DIRECT`；默认与境外走 Cloudflare/Google DoH `#国外流量`；AI 域名和本地核心代理后缀的 `nameserver-policy` 与业务规则共用对应出口。`direct-nameserver` 与 `proxy-server-nameserver` 使用国内 DoH，节点域名单独解析防止循环。`direct-nameserver-follow-policy: true`，直连拨号也遵守本地/AI/补丁策略；未命中 policy 时回落 `direct-nameserver`。
+   LAN → 2 条 `PROCESS-NAME`（WhatsApp，进程查找有效时）→ NotebookLM/Gemini 固定后缀 → OpenAI/Claude/Gemini → `SKULL_ChinaAIInternational` → 本地核心代理后缀 →（仅 FlClash）`pool.ntp.org` 与 UDP/123 → `SKULL_IPCheck` → `SKULL_CustomDirect` → `SKULL_CustomProxy` → `apple@cn` / `microsoft@cn` / 国内游戏与下载 CDN → 7 个游戏平台 → 10 个服务组 → `cn` → `geolocation-!cn` → 6 条 IP（`no-resolve`）→ China IP → `MATCH,漏网之鱼`。
+   AI、本地核心代理后缀、IP 检测、代理补丁及 `geolocation-!cn` 每条路由后紧接同条件 `REJECT`；末尾仍保留 `MATCH,REJECT`。不要改变普通服务组可选 `DIRECT` 的契约。改顺序前先核对重叠域名。
+6. **DNS 结构**：fake-ip `198.18.0.1/16` + `blacklist`（只继承订阅中同为 blacklist 的 filter）；国内域名/自定义直连走国内 DoH `#DIRECT`；默认与境外走 Cloudflare/Google DoH `#国外流量`；AI 域名、本地核心代理后缀、IP 检测的 `nameserver-policy` 与业务规则共用对应出口（IP 检测走 `#全球手动`）。`direct-nameserver` 与 `proxy-server-nameserver` 使用国内 DoH，节点域名单独解析防止循环。`direct-nameserver-follow-policy: true`，直连拨号也遵守明确 policy；未命中 policy 时回落 `direct-nameserver`。
 7. **`rules/*.list` 只写域名**：`+.example.com` 匹配主域与全部子域，裸域名精确匹配。不写 `DOMAIN-SUFFIX,`、策略名或 `payload:`。CI 会校验格式、重复行、直连/代理冲突，并拒绝把共享父域整体代理（如 `mchost.guru`、`aliyuncs.com`）。
 8. **provider/判环语义**：provider 先对原名/原 YAML 类型过滤，再应用 override；只有可完整枚举且过滤/改名语义可靠的 inline payload 可裁剪，HTTP/file payload 仅 fallback。正则匹配为 true/false/未知，未知不得用于删地区或认定循环。显式组成员不应用 `filter`，仅应用排除式与 AdapterType 类型；保留引用与有效执行图分离，纯组拓扑环仍须切断。`default-selected` 是偏好。畸形 `use` 必须规范化、告警，空组用 REJECT，不能只避开 JS 异常。
 9. **不得提交**真实订阅 URL、节点密码、UUID、Token、Cookie；测试数据一律用 `*.example` 假域名。
-10. **无缓存保护与继承边界**：`CRITICAL_PROXY_SUFFIXES` 的业务规则和 DNS policy 不依赖远端；HTTP `payload` 只作内置快照，会被有效缓存或下载替换。`SKULL_CustomProxy.payload` 的来源 SHA 记在 `tests/performance-ci.js`，仅在有意刷新快照时更新，不跟随普通热更新。Mihomo 会解析全部 `sub-rules`，因此脚本保留其目标旧组，改写冲突别名；`SUB-RULE` 的目标是子规则名称，不按代理组改写。订阅中的专用入站仍可指定子规则，主规则的出口约束不覆盖该链。
+10. **无缓存保护与继承边界**：`CRITICAL_PROXY_SUFFIXES`、`SKULL_IPCheck`、`SKULL_ChinaAIInternational` 的业务规则及 DNS policy 不依赖远端；HTTP `payload` 只作内置快照，会被有效缓存或下载替换。`SKULL_CustomProxy.payload` 的来源 SHA 记在 `tests/performance-ci.js`，仅在有意刷新快照时更新，不跟随普通热更新。Mihomo 会解析全部 `sub-rules`，因此脚本保留其目标旧组，改写冲突别名；`SUB-RULE` 的目标是子规则名称，不按代理组改写。订阅中的专用入站仍可指定子规则，主规则的出口约束不覆盖该链。
 
 ### 3.4 两端允许的差异
 
@@ -72,6 +74,8 @@
 
 - **普通域名判错** → `rules/direct.list` 或 `rules/proxy.list`，不改脚本。新增必须脱离网络数据保护的核心域名才改两份脚本的本地声明及回归。
 - **某服务需要真实 IP** → `rules/fake-ip-filter.list`（只影响 Fake-IP，不改去向）。
+- **公网 IP 回显入口** → `rules/ip-check.list` + 两端 `SKULL_IPCheck.payload`。不加入共享父域、用于对比分流的探针、DNS 泄漏随机域名或公共 STUN；CI 对比内置条目和清单。
+- **国产 AI 国际版入口** → `rules/ai-international.list` + 两端 `SKULL_ChinaAIInternational.payload`。用官方文档、地区端点或公开客户端区分国内版；未核实或共用的主机不入新组。普通代理补丁保留，供旧版和未命中内置集的主机使用。
 - **`全球手动` 排序**：地区分桶 + 同地区保留订阅原顺序（`.map(...).sort(rank, country, index)`），不要再引入按名称重排——用户是按机场自己的顺序找节点的。欧洲与「其他地区」是唯一的多国混排大区，桶内用 `countryKey`（节点名开头的国旗，代理对比较，不依赖 `u` 标志）做二级分组，否则机场按线路类型排序时同国家节点会被拆开。
 - **策略组结构、默认值、节点识别、DNS、TUN** → 两端公共逻辑 + `tests/validate.js` + README；策略组展示变化还需同步结构图。
 - **新增服务组**：两份脚本同时加组与规则（检查规则位置），同步测试断言、README 组顺序表和结构图。
@@ -129,7 +133,7 @@ node -e 'const {execute,SCRIPTS}=require("./tests/helpers");for(const f of SCRIP
 - **Mermaid 10 与 11 的布局宽度不同**：GitHub 用 10.x，本地验证要以 10.9.1 为准；宽度尽量压在 950px 以内，否则被缩成小字。
 - **GitHub 的 Mermaid 在跨域 iframe 里渲染**：页面 DOM 查不到图内 `<svg>` 是正常的，判断标准是 `iframe[src*="markdown/mermaid"]` 的数量。
 - **客户端会在脚本之后回写自己的设置**：`mode`、`unified-delay`、顶层 `ipv6`、`find-process-mode`、TUN 全部以 App 为准，脚本里写了也可能被覆盖——不要承诺「脚本已强制」。
-- **别写死 35 组**：地区组数量由订阅节点决定——`direct-proxies.json` 只有香港 / 美国 → 21 组，`provider-only.json` 只有 NRT → 19 组，`mixed-provider.json` 是新加坡 + 台湾 → 21 组。断言组数前先看 fixture 里到底有哪些地区；远端/file fallback、未知或畸形 inline 清单、不确定 regexp2/改名都会退回 9 个地区全保留。
+- **别写死 36 组**：地区组数量由订阅节点决定——`direct-proxies.json` 只有香港 / 美国 → 22 组，`provider-only.json` 只有 NRT → 20 组，`mixed-provider.json` 是新加坡 + 台湾 → 22 组。断言组数前先看 fixture 里到底有哪些地区；远端/file fallback、未知或畸形 inline 清单、不确定 regexp2/改名都会退回 9 个地区全保留。
 - **WhatsApp `PROCESS-NAME`**：依赖宿主能查到桌面进程；没有进程信息时靠 `whatsapp.mrs` 域名和 `facebook.mrs` Meta 网段，未识别的 P2P UDP 回落通用规则。
 - **FlClash 的 DNS 覆写**：客户端 DNS 字段覆写或追加系统 DNS 会改变结果；排查时检查最终生效配置，不以脚本输出代替。
 

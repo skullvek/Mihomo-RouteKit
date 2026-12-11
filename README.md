@@ -36,7 +36,8 @@
 | --- | --- |
 | 国内流量 | 中国大陆域名 / IP 与局域网优先 `DIRECT` |
 | 基础分流 | `全球手动` / `自动选择` / `国外流量` / `漏网之鱼` 四个基础组；`国外流量` 首次默认 `全球手动`，`漏网之鱼` 默认落 `国外流量` |
-| AI 服务 | ChatGPT、Claude、Gemini / NotebookLM 独立分流，**不提供 `DIRECT` 路径**；三组首次默认 `全球手动` |
+| 公网 IP 检测 | 收录的网页和回显 API 直接走 `全球手动` 当前所选节点；不受 `国外流量` 选项影响 |
+| AI 服务 | ChatGPT、Claude、Gemini / NotebookLM、国产 AI 国际版分别分流，**不提供 `DIRECT` 路径**；四组首次默认 `全球手动` |
 | 常用国际服务 | Google、GitHub、X、YouTube、流媒体（Netflix / Disney+ / Prime Video / HBO Max / Spotify / TikTok）、Telegram、WhatsApp（域名 + Meta 网段 + 桌面进程全接管）、Microsoft、Apple 独立策略组；前七个组首次默认 `全球手动`，Microsoft / Apple 首次默认 `DIRECT` |
 | 游戏平台 | 两端均独立分流，首次默认 `DIRECT` |
 | 地区节点 | 香港、澳门、台湾、新加坡、韩国、日本、美国、欧洲、其他地区；节点清单完整时，仅为有节点的地区建组；支持自动测速与手动选择 |
@@ -53,10 +54,10 @@
 
 | 客户端 | 平台 | 脚本版本 | 脚本 |
 | --- | --- | --- | --- |
-| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.10-r1` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
-| **FlClash** | Android / Windows / macOS / Linux | `2026.12.10-r1` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
+| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.11-r2` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
+| **FlClash** | Android / Windows / macOS / Linux | `2026.12.11-r2` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
 
-> 两份脚本顶部版本标识当前统一为 `2026.12.10-r1`，并非每次补丁提交都修改版本标识。
+> 两份脚本顶部版本标识当前统一为 `2026.12.11-r2`，并非每次补丁提交都修改版本标识。
 >
 > 需要使用 **Mihomo 内核**，并支持 `include-all`、`exclude-type`、Rule Providers、`.mrs` 等相关特性。
 
@@ -88,7 +89,7 @@
 5. 导入完成后，返回该订阅的扩展页面，**选中刚保存的脚本**，确认其显示选中状态，再返回并重新应用配置。只保存脚本、未绑定订阅不会生效。
 6. 检查 **DNS 字段覆写**：v0.9.0 起已移除旧的 DNS 总覆写开关，改为按选中字段应用；要完整采用脚本的 DNS 策略，应取消客户端中已选的 DNS 覆写字段，避免重写上游、policy、fallback 与 Fake-IP 设置。这里是取消字段覆写，**保留脚本生成的 `dns.enable: true`**。旧版仍有 DNS 覆写总开关时，关闭该覆写开关。
 7. 在 **进阶配置 → 网络** 中关闭 **追加系统 DNS**；否则 FlClash 会在脚本之后把 `system://` 加入默认 `nameserver`，使国外域名也可能通过系统 DNS 查询。LAN 专用的 `system` policy 保留，服务于局域网解析。
-8. 代理页应显示 17 个固定主策略组（基础 / AI / 服务），外加订阅里实际存在节点的地区聚合组（最多 9 个），每个地区聚合组对应一个隐藏地区测速组；首次加载检查 Google、GitHub、X、YouTube、流媒体、Telegram、WhatsApp 是否选中 `全球手动`，Microsoft、Apple、游戏平台是否选中 `DIRECT`。若当前订阅已经保存过选择，客户端会优先恢复它。
+8. 代理页应显示 18 个固定主策略组（基础 / AI / 服务），外加订阅里实际存在节点的地区聚合组（最多 9 个），每个地区聚合组对应一个隐藏地区测速组；首次加载检查国产 AI 国际版、Google、GitHub、X、YouTube、流媒体、Telegram、WhatsApp 是否选中 `全球手动`，Microsoft、Apple、游戏平台是否选中 `DIRECT`。若当前订阅已经保存过选择，客户端会优先恢复它。
 
 TUN / Android VPN、运行模式、顶层 IPv6 与进程识别由 FlClash 客户端设置控制；没有完整 IPv6 代理链路时，在 App 中关闭 IPv6。桌面 TUN 的严格路由请在客户端中设置并检查最终配置。
 
@@ -111,22 +112,24 @@ https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/FlClash-mihomoSc
 | --- | --- | --- |
 | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) | 桌面端覆写入口 | 将全文放入 Clash Verge Rev 全局扩展脚本 |
 | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) | FlClash 多平台扩展入口 | 从脚本管理导入后，在机场订阅的「扩展 → 脚本」中选中 |
-| [`rules/`](./rules/) | 自维护的直连、代理与 Fake-IP 补丁 | Mihomo 自动下载；需要修正域名时编辑对应 `.list` 文件 |
+| [`rules/`](./rules/) | 三份远端补丁及公网 IP 检测、国产 AI 国际版清单 | 直连、代理、Fake-IP 补丁由 Mihomo 自动下载；另外两份清单随脚本内置 |
 | [`.github/`](./.github/workflows/validate.yml) | GitHub Actions 自动验证配置 | 每次提交自动运行，无需导入客户端 |
 | [`tests/`](./tests/) | 示例订阅与脚本回归测试 | 修改脚本时验证行为，无需导入客户端 |
 | [`assets/`](./assets/) | README 插图（策略组结构图） | 结构变化时替换对应 PNG，文件名与 README 引用保持一致 |
 | [`AGENTS.md`](./AGENTS.md) | 维护说明（面向 AI 代理） | 改脚本 / 规则 / 文档前先读：契约、验证命令、README 同步点 |
 
-**普通使用只需复制对应客户端的 JS 脚本。** 上述目录均已随新版发布到 `main`，无需手动下载或放入客户端。`rules/` 会被最终 Mihomo 配置中的 Rule Providers 引用；`.github/`、`tests/`、`assets/` 分别用于自动验证、回归测试与 README 插图；`AGENTS.md` 记录维护规范。
+**普通使用只需复制对应客户端的 JS 脚本。** 无需手动下载其它目录或放入客户端。远端补丁引用 `rules/` 中对应文件，公网 IP 检测和国产 AI 国际版清单内置在脚本中；`.github/`、`tests/`、`assets/` 分别用于自动验证、回归测试与 README 插图；`AGENTS.md` 记录维护规范。
 
 ### 什么情况下改哪个文件？
 
 - **确认某个域名应直连，但上游分类有误（或该服务会拦截 VPN / 机房出口，例如 Wise）：** 修改 [`rules/direct.list`](./rules/direct.list)。
 - **确认某个域名应代理，但上游分类遗漏：** 修改 [`rules/proxy.list`](./rules/proxy.list)。
 - **确认某个服务需要真实 IP 才能正常工作：** 修改 [`rules/fake-ip-filter.list`](./rules/fake-ip-filter.list)；这只排除 Fake-IP，不改变直连 / 代理去向。
+- **增减公网 IP 检测入口：** 修改 [`rules/ip-check.list`](./rules/ip-check.list) 及两份脚本的 `SKULL_IPCheck.payload`，只收录精确主机名。
+- **增减国产 AI 国际版入口：** 修改 [`rules/ai-international.list`](./rules/ai-international.list) 及两份脚本的 `SKULL_ChinaAIInternational.payload`，仅收录可核实的国际版精确主机名。
 - **调整策略组、节点识别或 DNS 逻辑：** 修改对应 JS，并交由[自动验证](#自动验证与维护)检查。共同逻辑的修改应同步到两端。
 
-域名补丁的[格式与优先级](#自维护补丁3-个)见下文。修改规则文件后，内核默认每 24 小时检查更新，也可在客户端手动更新规则集；修改 JS 后则需重新加载脚本并刷新对应覆写配置。
+域名补丁的[格式与优先级](#自维护补丁3-个)见下文。远端补丁默认每 24 小时检查更新，也可在客户端手动刷新；修改 JS（含内置清单）后需重新加载脚本并应用对应覆写配置。
 
 ---
 
@@ -134,8 +137,10 @@ https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/FlClash-mihomoSc
 
 | 流量类型 | 默认去向 | 说明 |
 | --- | --- | --- |
-| LAN / 中国大陆域名与 IP | `DIRECT` | 国内流量不经过额外“国内直连”策略组 |
+| LAN / 其余匹配中国大陆域名与 IP 的流量 | `DIRECT` | 国内直连不经过额外的策略组 |
 | ChatGPT / Claude / Gemini / NotebookLM | 对应 AI 组 | AI 组只提供代理路径；首次默认 `全球手动` |
+| WorkBuddy / CodeBuddy、MiniMax Code 等已收录国际入口 | `国产 AI 国际版` | 可与 `国外流量` 分开选节点；国内版和共享主机不纳入新组 |
+| [公网 IP 检测](./rules/ip-check.list) | `全球手动` | 只匹配已收录主机名，早于国内外通用分类；不支持 UDP 时拒绝 |
 | Apple CN / Microsoft CN | `DIRECT` | 中国区规则优先于通用服务规则 |
 | Google / GitHub / X / YouTube / 流媒体 / Telegram / WhatsApp / Microsoft / Apple | 对应服务组 | 可手动选择自动、地区、具体节点或 `DIRECT`；前七个组首次默认 `全球手动`，Microsoft / Apple 首次默认 `DIRECT` |
 | WhatsApp 进程与 Meta 网段 | `WhatsApp` | 可识别时优先匹配桌面进程，仅 LAN 域名在前；`facebook.mrs` 的 Meta 网段规则在后面的 IP 阶段 |
@@ -150,10 +155,10 @@ https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/FlClash-mihomoSc
 ```mermaid
 flowchart TD
     A["机场订阅"] --> B["两端覆写脚本"]
-    B --> C["策略组：17 固定 + 地区组"]
-    B --> D["61 / 63 条主分流规则"]
+    B --> C["策略组：18 固定 + 地区组"]
+    B --> D["65 / 67 条主分流规则"]
     E["38 个上游规则集"] --> D
-    F["3 个自维护补丁"] --> D
+    F["3 个远端补丁 + 2 个内置规则集"] --> D
     F --> G["Fake-IP 与 DNS 分流"]
     E --> G
     D --> H["最终 Mihomo 配置"]
@@ -161,17 +166,17 @@ flowchart TD
     C --> H
 ```
 
-> 两份脚本固定定义 17 个主策略组（基础 4 + AI 3 + 服务 10），当节点清单可确认时，只为实际有节点的地区各建 2 组（可见聚合组 + 隐藏自动组）：9 个地区共 35 组，1 个地区共 19 组；无法枚举全部节点时保留所有地区。订阅节点、provider、listener、tunnel、NTP、Rule Provider 或子规则仍引用的旧组会额外保留并隐藏。
+> 两份脚本固定定义 18 个主策略组（基础 4 + AI 4 + 服务 10），当节点清单可确认时，只为实际有节点的地区各建 2 组（可见聚合组 + 隐藏自动组）：9 个地区共 36 组，1 个地区共 20 组；无法枚举全部节点时保留所有地区。订阅节点、provider、listener、tunnel、NTP、Rule Provider 或子规则仍引用的旧组会额外保留并隐藏。
 
 ### 默认配置规模
 
 | 项目 | Clash Verge Rev | FlClash |
 | --- | --- | --- |
-| 脚本定义策略组 | **19–35**（按订阅地区数） | **19–35** |
-| 主界面可见组 | **17–26** | **17–26** |
+| 脚本定义策略组 | **20–36**（按订阅地区数） | **20–36** |
+| 主界面可见组 | **18–27** | **18–27** |
 | 隐藏地区测速组 | **1–9** | **1–9** |
-| 主分流规则 | **61** | **63** |
-| `SKULL_*` Rule Providers | **41** | **41** |
+| 主分流规则 | **65** | **67** |
+| `SKULL_*` Rule Providers | **43** | **43** |
 
 上表按至少有一个地区节点的常见订阅计；可确认没有可用节点时仅保留固定组。
 
@@ -181,18 +186,18 @@ flowchart TD
 
 ### 结构总览
 
-![两端扩展脚本的策略组结构：扩展脚本 → 主界面最多 26 个策略组（基础 / AI / 国际服务 / 地区聚合），右侧为各组可选项说明](assets/proxy-groups.png)
+![两端扩展脚本的策略组结构：主界面最多 27 个策略组，国产 AI 国际版排在 Gemini / NotebookLM 后，右侧为各组可选项](assets/proxy-groups.png)
 
-> 两端策略组结构一致。图中是保留 9 个地区时的主界面顺序，另有 9 个隐藏地区测速组。`国外流量`、三个 AI 组及 Google / GitHub / X / YouTube / 流媒体 / Telegram / WhatsApp 首次默认 `全球手动`；`Microsoft` / `Apple` / `游戏平台` 首次默认 `DIRECT`。节点清单可确认时，无节点的地区不建组。
+> 两端策略组结构一致。图中是保留 9 个地区时的主界面顺序，另有 9 个隐藏地区测速组。`国外流量`、四个 AI 组及 Google / GitHub / X / YouTube / 流媒体 / Telegram / WhatsApp 首次默认 `全球手动`；`Microsoft` / `Apple` / `游戏平台` 首次默认 `DIRECT`。节点清单可确认时，无节点的地区不建组。
 
 ### 主界面显示顺序（两端一致）
 
 | 顺序 | 策略组 |
 | --- | --- |
 | 01–04 基础 | `全球手动` → `自动选择` → `国外流量` → `漏网之鱼` |
-| 05–07 AI | `ChatGPT` → `Claude` → `Gemini / NotebookLM` |
-| 08–17 服务 | `Google` → `GitHub` → `X` → `YouTube` → `流媒体` → `Telegram` → `WhatsApp` → `Microsoft` → `Apple` → `游戏平台` |
-| 18+ 地区 | 按订阅实际地区依次出现：`香港聚合` → `澳门聚合` → `台湾聚合` → `新加坡聚合` → `韩国聚合` → `日本聚合` → `美国聚合` → `欧洲聚合` → `其他地区`；缺哪个地区就跳过哪一组 |
+| 05–08 AI | `ChatGPT` → `Claude` → `Gemini / NotebookLM` → `国产 AI 国际版` |
+| 09–18 服务 | `Google` → `GitHub` → `X` → `YouTube` → `流媒体` → `Telegram` → `WhatsApp` → `Microsoft` → `Apple` → `游戏平台` |
+| 19+ 地区 | 按订阅实际地区依次出现：`香港聚合` → `澳门聚合` → `台湾聚合` → `新加坡聚合` → `韩国聚合` → `日本聚合` → `美国聚合` → `欧洲聚合` → `其他地区`；缺哪个地区就跳过哪一组 |
 
 每个出现的地区聚合组都带一个对应的隐藏地区自动测速组。有专属规则的服务仍由各自策略组控制。
 
@@ -200,7 +205,7 @@ flowchart TD
 
 | 代理组 | 类型 | 用途 |
 | --- | --- | --- |
-| `全球手动` | `select` | 手动选择节点；过滤伪节点；内联节点按地区分桶、同地区保留订阅原顺序 |
+| `全球手动` | `select` | 手动选择节点；已收录的公网 IP 检测直接走此组；过滤伪节点；内联节点按地区分桶、同地区保留订阅原顺序 |
 | `自动选择` | `url-test` | 全节点自动测速，默认 `600s`、容差 `80ms`、Lazy 模式 |
 | `国外流量` | `select` | 一般国外流量的统一出口，只允许代理路径；首次默认选中 `全球手动` |
 | `漏网之鱼` | `select` | 最终 `MATCH` 落点，默认首选 `国外流量`，同时保留手动 `DIRECT` 兜底 |
@@ -209,11 +214,12 @@ flowchart TD
 
 国内流量不经过额外的“国内直连”策略组：命中相关规则后直接落到 `DIRECT`。
 
-### AI 组（3 个）
+### AI 组（4 个）
 
 - `ChatGPT`
 - `Claude`
 - `Gemini / NotebookLM`
+- `国产 AI 国际版`
 
 AI 组选项仅包含：
 
@@ -223,9 +229,27 @@ AI 组选项仅包含：
 各地区聚合组
 ```
 
-三个 AI 组通过 `default-selected: 全球手动` 首次默认选中 `全球手动`，与七个服务组的默认值一致；Clash Verge Rev 通过 `profile.store-selected` 保留已有选择，FlClash 由客户端自身保存并恢复。
+四个 AI 组通过 `default-selected: 全球手动` 首次默认选中 `全球手动`，与七个服务组的默认值一致；Clash Verge Rev 通过 `profile.store-selected` 保留已有选择，FlClash 由客户端自身保存并恢复。
 
 **不包含 `DIRECT`，也不引用任何可以再切换到 `DIRECT` 的上级策略组。** 这样可避免 AI 服务因持久化选择或上级组设置而间接直连。
+
+#### 国产 AI 国际版
+
+单独为国产 AI 的已收录国际站、登录和 API 入口选节点，不需要改变 `国外流量`。对应域名的 DNS 也使用此组。典型入口如下，完整范围见 [`rules/ai-international.list`](./rules/ai-international.list)。
+
+| 服务 | 核对入口 |
+| --- | --- |
+| WorkBuddy / CodeBuddy | [WorkBuddy 国际版](https://www.workbuddy.ai/document/term)、[CodeBuddy 国际站登录](https://www.codebuddy.ai/docs/cli/quickstart) |
+| MiniMax | [MiniMax Code 国际版登录](https://code.minimax.io/docs/cli/quick-start)、[M Plan / 国际 API](https://platform.minimax.io/docs/m-plan/other-tools)；另收录国际 CLI 使用的 `account.minimax.io` 与 `agent.minimax.io` |
+| Qoder | [官方登录和连接域名](https://docs.qoder.com/troubleshooting/common-issue.md) |
+| Qwen / 阿里云 Model Studio | [Qwen Code 登录](https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth)、[QwenCloud 国际端点](https://docs.qwencloud.com/developer-guides/getting-started/regions)、[Model Studio 分区端点](https://www.alibabacloud.com/help/en/model-studio/base-url) |
+| Z.ai / 智谱 | [GLM Coding Plan 国际入口](https://docs.z.ai/devpack/quick-start) |
+| Moonshot / Kimi | [Kimi 国际开放平台与 API](https://platform.kimi.ai/docs/api/overview) |
+| TRAE / Coze | [TRAE 国际站](https://www.trae.ai/)、[Coze 国际 API](https://www.coze.com/open/playground/list_conversations) |
+
+只匹配精确主机名，不接管企业定制入口、共用登录或 CDN、未核实的桌面后端。`workbuddy.cn`、`copilot.tencent.com`、`api.minimaxi.com`、`zchat.z.ai`、`api.moonshot.cn` 等不进入新组，仍按原规则判断。若国内版和国际版共用同一主机名，Mihomo 无法按网页路径区分，不把这类主机整体划入新组。
+
+旧版仍可使用 `rules/proxy.list` 里的普通代理补丁；新脚本会先匹配此内置清单。应用脚本后，在规则模式访问已收录入口，连接记录应显示 `RuleSet(SKULL_ChinaAIInternational) → 国产 AI 国际版`。
 
 ### 常用国际服务（9 个）
 
@@ -365,7 +389,7 @@ Expire / Traffic Remaining / Website ...
 
 ## 分流规则
 
-Clash Verge Rev 有 **61 条**、FlClash 有 **63 条**主分流规则。内核按顺序匹配，处理 UDP 时会跳过不支持 UDP 的出站。
+Clash Verge Rev 有 **65 条**、FlClash 有 **67 条**主分流规则。内核按顺序匹配，处理 UDP 时会跳过不支持 UDP 的出站。
 
 | 阶段 | 内容 | 目标 | 条数 |
 | --- | --- | --- | ---: |
@@ -373,8 +397,10 @@ Clash Verge Rev 有 **61 条**、FlClash 有 **63 条**主分流规则。内核�
 | 进程 | `PROCESS-NAME`：`WhatsApp.exe` / `WhatsApp` | `WhatsApp` | 2 |
 | 2 | NotebookLM / AI Studio / Gemini API 域名后缀 | `Gemini / NotebookLM`，随后是同条件 `REJECT` | 10 |
 | 3 | `openai` / `anthropic` / `google-gemini` | 三个 AI 组，随后各有同条件 `REJECT` | 6 |
+| 国产 AI 国际版 | `SKULL_ChinaAIInternational` 内置精确主机名 | `国产 AI 国际版`，随后是同条件 `REJECT` | 2 |
 | 核心代理例外 | `today.ai` 及其子域名，不依赖下载 | `国外流量`，随后是同条件 `REJECT` | 2 |
 | 校时（FlClash） | `pool.ntp.org` 及子域名 / UDP 目标端口 123 | `DIRECT` | 2 |
+| 公网 IP 检测 | `SKULL_IPCheck` 内置精确主机名 | `全球手动`，随后是同条件 `REJECT` | 2 |
 | 补丁 | `SKULL_CustomDirect` / `SKULL_CustomProxy` | `DIRECT` / `国外流量`，代理补丁带同条件 `REJECT` | 3 |
 | 4 | `apple@cn` / `microsoft@cn` / 国内游戏平台与下载 CDN | `DIRECT` | 4 |
 | 5 | 七个平台域名规则 | `游戏平台` | 7 |
@@ -384,26 +410,32 @@ Clash Verge Rev 有 **61 条**、FlClash 有 **63 条**主分流规则。内核�
 | 9 | private / Google / Telegram / Twitter / 流媒体 / Meta IP | 对应目标，`no-resolve` | 6 |
 | 10 | China IP | `DIRECT`，允许解析 | 1 |
 | 末 | `MATCH` | `漏网之鱼` → `REJECT` | 2 |
-|  | **Clash Verge Rev / FlClash 合计** |  | **61 / 63** |
+|  | **Clash Verge Rev / FlClash 合计** |  | **65 / 67** |
 
 ### 关键优先级
 
-- LAN、AI 和本地核心代理例外位于自定义补丁之前，普通直连补丁不能覆盖这些代理例外
+- LAN、AI、本地核心代理例外和 IP 检测位于自定义补丁之前，普通直连补丁不能覆盖这些代理例外
 - FlClash 在 AI 和核心代理规则之后、通用服务规则之前直连 `pool.ntp.org` 及其子域与 UDP/123；只按域名和端口处理，不按应用包名整体放行
 - 自定义直连先于自定义代理，二者均优先于普通服务及 CN/Foreign 通用分类；CI 拒绝两个文件中的重叠规则
 - NotebookLM / Gemini 的域名后缀位于通用 Google 之前，DNS policy 也使用同一份后缀清单
-- AI、核心代理例外、代理补丁和 `geolocation-!cn` 命中后，所选出口若不支持 UDP，对应流量会被拒绝，不再降到中国 IP 或兜底直连。未分类流量仍按 `漏网之鱼` 选择处理，跳过该组后由最后一条 `MATCH,REJECT` 接管
+- AI、核心代理例外、IP 检测、代理补丁和 `geolocation-!cn` 命中后，所选出口若不支持 UDP，对应流量会被拒绝，不再降到中国 IP 或兜底直连。未分类流量仍按 `漏网之鱼` 选择处理，跳过该组后由最后一条 `MATCH,REJECT` 接管
 - `apple@cn` 位于通用 Apple 之前
 - `microsoft@cn` 位于通用 Microsoft 之前
 - 国内游戏域名及下载 CDN 均位于七个平台的通用规则之前；Xbox 位于通用 Microsoft 之前
 - 中国域名位于 `geolocation-!cn` 之前
 - 中国 IP 作为未知域名的最终国内兜底，并允许触发解析
 
+### 用「全球手动」检测出口 IP
+
+在**规则模式**下，Ping0、IPPure、IP.SB、IPCheck.ing、IP138、IPinfo、ipify 等已收录入口会直接经 `全球手动` 当前选择的节点连接。换节点后用新连接复测，在客户端连接记录中确认 `RuleSet(SKULL_IPCheck) → 全球手动`。`国外流量` 可继续选其它节点或自动测速，无需改动。
+
+规则只匹配 [清单](./rules/ip-check.list) 中的精确主机名，不改变 IP111 / IP233 国内外对比探针的分流，也不接管 Cloudflare 等共享域名。多卡片工具应看站点自有的回显结果；DNS、WebRTC 和其它网站的测试结果可能对应不同出口。同一主机名也可能被 DDNS 等后台程序调用，域名规则不会区分这些用途。
+
 ---
 
 ## Rule Providers
 
-两端均定义 **41 个** `SKULL_*` Rule Providers：38 个来自 [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)，使用 `.mrs` 格式并通过 jsDelivr 拉取；另有 3 个本仓库维护的 `domain/text` 补丁集，通过 GitHub Raw 拉取。全部经 `国外流量` 下载，默认更新间隔 `86400s`。
+两端均定义 **43 个** `SKULL_*` Rule Providers：38 个来自 [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)，使用 `.mrs` 格式并通过 jsDelivr 拉取；3 个 `domain/text` 补丁集通过 GitHub Raw 拉取。这 41 个远端规则集经 `国外流量` 下载，默认更新间隔 `86400s`。`SKULL_IPCheck` 和 `SKULL_ChinaAIInternational` 随脚本内置（`type: inline`），无需下载或缓存。
 
 ### 自维护补丁（3 个）
 
@@ -425,12 +457,12 @@ api.example.net
 
 `CustomDirect` / `CustomProxy` 同时接入 DNS policy，分别使用国内 DoH 直连和境外 DoH 经 `国外流量`，并先于通用 CN 分类；AI DNS 仍优先跟随对应 AI 组。
 
-普通补丁更新只需修改 `rules/*.list`，等待内核更新或手动刷新规则集。无有效缓存且下载失败时，脚本自带基础 LAN 域名、Wise 和 `16688.store` 的直连条目、发布时的代理补丁快照以及 OpenAI / Claude 的核心域名。有效缓存或成功下载会**替换**该 provider 的内置快照，不与之合并；脚本发布后新加到热更新列表的条目不自动进入内置快照。`today.ai` 及其子域另有本地规则和 DNS policy，不受缓存或补丁内容变化影响。
+上述三份普通补丁只需修改对应 `.list`，等待内核更新或手动刷新规则集。无有效缓存且下载失败时，脚本自带基础 LAN 域名、Wise 和 `16688.store` 的直连条目、发布时的代理补丁快照以及 OpenAI / Claude 的核心域名。有效缓存或成功下载会**替换**该 provider 的内置快照，不与之合并；脚本发布后新加到热更新列表的条目不自动进入内置快照。`today.ai`、公网 IP 检测和国产 AI 国际版有独立的本地规则及 DNS policy，不受缓存或补丁内容变化影响。
 
 > [!IMPORTANT]
 > **仓库地址迁移：** 两份脚本及安装链接均指向 `skullvek/Mihomo-RouteKit`。使用旧版的用户请更新脚本并重新应用配置，再更新规则集；只更新订阅不会改写已导入脚本的下载地址。
 
-部分国际服务域名被 CN 分类收录，另有 Qoder、MiniMax、Moonshot、TikTok/PikPak 关联域名曾同时出现在 CN 和 Foreign 集合中。`SKULL_CustomProxy` 优先于 CN 分类接管这些例外，业务和 DNS 都经 `国外流量`。
+部分国际服务域名被 CN 分类收录，另有 Qoder、MiniMax、Moonshot、TikTok/PikPak 关联域名曾同时出现在 CN 和 Foreign 集合中。`SKULL_CustomProxy` 处理未被优先规则接管的例外，业务和 DNS 都经 `国外流量`；已收录的国产 AI 国际版主机则先命中其独立组。
 
 | 范围 | 代理补丁覆盖 |
 | --- | --- |
@@ -530,7 +562,9 @@ fake-ip-filter-mode: blacklist
 | LAN / 私有域名 | 系统 DNS | `system` |
 | 中国域名 / 自定义直连 / Apple CN / Microsoft CN | AliDNS DoH / DNSPod DoH | `#DIRECT` |
 | `pool.ntp.org` 及子域名（FlClash） | AliDNS DoH / DNSPod DoH | `#DIRECT` |
+| `SKULL_ChinaAIInternational` 国产 AI 国际版主机 | Cloudflare DoH / Google DoH | `#国产 AI 国际版` |
 | 本地核心代理后缀（`today.ai` 及子域） | Cloudflare DoH / Google DoH | `#国外流量` |
+| `SKULL_IPCheck` 公网 IP 检测主机 | Cloudflare DoH / Google DoH | `#全球手动` |
 | 自定义代理 | Cloudflare DoH / Google DoH | `#国外流量` |
 | 国内游戏与下载 CDN | AliDNS DoH / DNSPod DoH | `#DIRECT` |
 | `direct-nameserver` | AliDNS DoH / DNSPod DoH | `DIRECT` |
@@ -596,7 +630,7 @@ FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 D
 
 | 项目 | Clash Verge Rev | FlClash |
 | --- | --- | --- |
-| 固定组 + 地区组 / 主规则 / `SKULL_*` Rule Providers | 17–35 / 61 / 41 | 17–35 / 63 / 41 |
+| 固定组 + 地区组 / 主规则 / `SKULL_*` Rule Providers | 18–36 / 65 / 43 | 18–36 / 67 / 43 |
 | 地区自动测速组 | 0–9 个，全部隐藏 | 同 Clash Verge Rev |
 | 自动测速间隔 | 600s | 600s |
 | 节点排序 | 地区分桶 + 订阅原顺序 | 同一套逻辑，兼容 QuickJS |
@@ -708,7 +742,7 @@ Raw 下载错误与配置格式校验是不同环节。若已出现「此文件�
 <details>
 <summary><b>为什么最终策略组数量超过脚本定义数量？</b></summary>
 
-两份脚本固定定义 17 个主策略组，外加地区聚合组与同样数量的隐藏自动组，全部地区保留时共 35 组。若订阅还引用了旧策略组（包括子规则中的出站目标），必要的旧组会额外保留并隐藏。
+两份脚本固定定义 18 个主策略组，外加地区聚合组与同样数量的隐藏自动组，全部地区保留时共 36 组。若订阅还引用了旧策略组（包括子规则中的出站目标），必要的旧组会额外保留并隐藏。
 
 </details>
 
@@ -729,14 +763,14 @@ JavaScript 排序只能直接处理 `config.proxies` 中已经展开的节点。
 <details>
 <summary><b>规则集首次加载失败怎么办？</b></summary>
 
-无有效缓存又下载失败时，有内置条目的规则集会使用它们；没有内置条目的规则集不参与匹配。`today.ai` 不依赖这些规则集。恢复连接后可在客户端手动更新规则集。
+无有效缓存又下载失败时，有内置条目的远端规则集会使用它们；没有内置条目的规则集不参与匹配。`today.ai`、公网 IP 检测和国产 AI 国际版的内置规则不依赖下载。恢复连接后可在客户端手动更新远端规则集。
 
 </details>
 
 <details>
 <summary><b>规则集提示体积超限，或者担心上游内容变化？</b></summary>
 
-两份脚本都为项目定义的 Rule Provider 设置了 `size-limit`（16 MiB）。超限的响应会被内核拒绝加载；规则继续使用此前的有效缓存或内置快照（如有）。
+两份脚本都为项目定义的远端 Rule Provider 设置了 `size-limit`（16 MiB）。超限的响应会被内核拒绝加载；规则继续使用此前的有效缓存或内置快照（如有）。
 
 另外，规则集 URL 指向 `meta-rules-dat` 的 **`@meta` 可变分支**，上游改动会在下一个 `interval`（86400s）到期时静默生效。需要确定性时，把脚本里的 `RULESET_REF` 改成固定 tag 或 commit SHA 即可——**改完必须清空一次规则集缓存**，否则会继续使用已下载的旧文件。
 
@@ -780,7 +814,7 @@ GitHub Actions 在 push、pull request 和手动触发时运行：
 
 - 两份 JS 的语法检查，以及合成订阅中的内联节点、provider-only、混合、重名、旧组依赖与拨号循环场景
 - Rule Provider / 策略组 / DNS 引用完整性、下载 URL 结构与本仓库文件映射、规则文件格式及冲突；国际服务域名覆盖、共享父域与国内版的排除边界
-- AI 与国外流量的代理约束、普通服务的可选出口、各组默认选择和两端一致性
+- AI 与国外流量的代理约束、普通服务的可选出口、各组默认选择和两端一致性；国产 AI 国际版独立选组及国内版排除，公网 IP 检测和国产 AI 国际版的精确域名、内置条目与 DNS 出口
 - 远端无缓存时的本地代理保护、规则集刷新、国外 UDP 不回落中国 IP、订阅子规则的依赖、FlClash 客户端字段与校时规则；真实 QuickJS 与 Node 对拍
 - 固定 Mihomo v1.19.33 Linux amd64：5 份既有合成 fixture 及修复用例逐端输出完整配置，保留规则与 DNS 引用、用本地合成规则文件替换远端下载，`-t` 同时检查退出码及 `test is successful` 日志
 - 性能门禁：以固定优化前提交为基线，严格对比完整配置和有序诊断（新 VM / 复用 VM）；1000 节点静态、inline 和链式拨号负载的动态 `RegExp` 构造次数有上限；同 runner 预热后交替测量 9 次中位数，上传 `routekit-performance` 数据，不把网络延迟或带宽算作提速
@@ -798,7 +832,7 @@ python tests/quickjs_check.py
 node tests/mihomo-ci.js "$RUNNER_TEMP/mihomo/mihomo"
 ```
 
-测试配置使用示例地址和假密码，CI 下载固定版本的 Mihomo。`-t` 校验保留原组类型、规则和 DNS 结构的合成配置。成员检查关闭 DNS 和入站，使用 `MATCH,REJECT`。分流检查保留生成的规则和 DNS policy，使用回环 SOCKS、DNS 和 HTTP 服务验证 UDP 拒绝、规则优先级、DNS 选路及规则更新。每个临时内核在 `finally` 中停止并等待回收，失败时上传合成配置和日志。
+测试配置使用示例地址和假密码，CI 下载固定版本的 Mihomo。`-t` 校验保留原组类型、规则和 DNS 结构的合成配置。成员检查关闭 DNS 和入站，使用 `MATCH,REJECT`。分流检查保留生成的规则和 DNS policy，使用回环 SOCKS、DNS 和 HTTP 服务验证 IP 检测独立跟随手选节点、UDP 拒绝、规则优先级、DNS 选路及规则更新。每个临时内核在 `finally` 中停止并等待回收，失败时上传合成配置和日志。
 
 回环检查验证固定内核的行为。设备上的远端规则下载、节点连接、TUN 和客户端覆写仍需实测。结构图展示保留全部 9 个地区时的策略组顺序和默认值。
 
