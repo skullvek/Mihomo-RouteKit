@@ -1,5 +1,5 @@
 // Clash Verge Rev 全局扩展脚本
-// Version: 2026.12.11-r3
+// Version: 2026.12.11-r4
 // 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；地区聚合（自动测速 + 手动节点，按订阅实际地区动态出现）。
 // 用法：订阅 -> 全局扩展脚本（Script）
 
@@ -712,16 +712,16 @@ function main(config, profileName) {
         "checkip.dyndns.org", "cip.cc", "cleanip.io", "dnsleak.com", "dnsleaktest.com",
         "ds6.probe.whatismyipaddress.com", "get.geojs.io", "icanhazip.com", "ident.me",
         "ifconfig.co", "ifconfig.es", "ifconfig.io", "ifconfig.me", "ip-api.com", "ip-lookup.net",
-        "ip.api.skk.moe", "ip.cn", "ip.me", "ip.ping0.cc", "ip.sb", "ip.skk.moe", "ip.tool.chinaz.com",
-        "ip123.in", "ip138.com", "ipapi.co", "ipchacha.cc", "ipchacha.cn", "ipcheck.ing",
+        "ip.api.skk.moe", "ip.cn", "ip.me", "ip.net.coffee", "ip.ping0.cc", "ip.sb", "ip.skk.moe",
+        "ip.tool.chinaz.com", "ip123.in", "ip138.com", "ipapi.co", "ipchacha.cc", "ipchacha.cn", "ipcheck.ing",
         "ipchicken.com", "ipcom.cc", "ipecho.net", "iphey.com", "ipinfo.app", "ipinfo.cv",
         "ipinfo.io", "ipjiance.com", "iplark.com", "ipleak.net", "iplocation.io", "ipok.io",
         "ippure.com", "ipsuper.com", "iptoushi.com", "ipure.dev", "ipv4.icanhazip.com",
         "ipv4.ip.sb", "ipv4.ipleak.net", "ipv4.ping0.cc", "ipv4.seeip.org", "ipv4.wtfismyip.com",
         "ipv6-test.com", "ipv6.icanhazip.com", "ipv6.ip.sb", "ipv6.ipleak.net", "ipv6.ping0.cc",
         "ipv6.seeip.org", "ipv6.wtfismyip.com", "ipv6ajax.showmyip.com", "ipw.cn", "ipwho.is",
-        "ipx.ac", "m.ip138.com", "my.ippure.com", "myexternalip.com", "myip.com", "myip.ipip.net",
-        "myip.la", "myip4.ipip.net", "ping0.cc", "pixelscan.net", "showmyip.com", "tnedi.me",
+        "ipx.ac", "m.ip138.com", "my.ip.cn", "my.ippure.com", "myexternalip.com", "myip.com",
+        "myip.ipip.net", "myip.la", "myip4.ipip.net", "ping0.cc", "pixelscan.net", "showmyip.com", "tnedi.me",
         "todetect.cn", "v4.ident.me", "v4.ipv6-test.com", "v4v6.ipv6-test.com", "v6.ident.me",
         "v6.ipv6-test.com", "whatismyip.akamai.com", "whatismyip.com", "whatismyipaddress.com",
         "whatismyv6.com", "whoer.net", "wtfismyip.com", "www.browserscan.net", "www.cip.cc",

@@ -535,6 +535,9 @@ test('IP check list covers public IP hosts without capturing shared parents or c
   for (const host of ['ping0.cc', 'my.ippure.com', 'api-ipv6.ip.sb', '6.ipcheck.ing', 'ip.skk.moe',
     'www.ip138.com', 'myip.ipip.net', 'ip.tool.chinaz.com', 'ipinfo.io', 'api64.ipify.org',
     'checkip.amazonaws.com', 'browserleaks.com', 'ipv4.ipleak.net']) assert.ok(unique.has(host), host);
+  for (const host of ['ip.net.coffee', '2026.ip138.com', 'my.ip.cn', 'myip.ipip.net']) {
+    assert.ok(unique.has(host), 'IP.NET.COFFEE homepage or IP echo: ' + host);
+  }
   // The app cards can fall back to any of these dedicated services, not just their first source.
   for (const host of ['api.country.is', 'api.ip.sb', 'api.ipapi.is', 'api.ipquery.io', 'api.myip.com',
     'get.geojs.io', 'ident.me', 'ip-api.com', 'ip.api.skk.moe', 'ipapi.co', 'ipinfo.io', 'ipwho.is']) {
@@ -542,6 +545,7 @@ test('IP check list covers public IP hosts without capturing shared parents or c
   }
   for (const host of ['amazonaws.com', 'akamai.com', 'cloudflare.com', 'www.cloudflare.com', 'cloudflare-dns.com',
     'chinaz.com', 'tool.chinaz.com', 'ipip.net', 'geo.ipify.org', 'ip111.cn', 'us.ip111.cn', 'sspanel.net', 'ip233.cn',
+    'net.coffee', 'card.net.coffee', 'dns-detect.alicdn.com', 'necaptcha.nosdn.127.net',
     'ptest-1.ipcheck.ing', 'probe.ipleak.net', 'stun.l.google.com']) assert.ok(!unique.has(host), host);
 });
 

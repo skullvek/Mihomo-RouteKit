@@ -54,10 +54,10 @@
 
 | 客户端 | 平台 | 脚本版本 | 脚本 |
 | --- | --- | --- | --- |
-| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.11-r3` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
-| **FlClash** | Android / Windows / macOS / Linux | `2026.12.11-r3` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
+| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.11-r4` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
+| **FlClash** | Android / Windows / macOS / Linux | `2026.12.11-r4` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
 
-> 两份脚本顶部版本标识当前统一为 `2026.12.11-r3`，并非每次补丁提交都修改版本标识。
+> 两份脚本顶部版本标识当前统一为 `2026.12.11-r4`，并非每次补丁提交都修改版本标识。
 >
 > 需要使用 **Mihomo 内核**，并支持 `include-all`、`exclude-type`、Rule Providers、`.mrs` 等相关特性。
 
@@ -429,6 +429,8 @@ Clash Verge Rev 有 **65 条**、FlClash 有 **69 条**主分流规则。内核�
 ### 用「全球手动」检测出口 IP
 
 在**规则模式**下，Ping0、IPPure、IP.SB、IPCheck.ing、IP138、IPinfo、ipify 等已收录入口会直接经 `全球手动` 当前选择的节点连接。换节点后用新连接复测，在客户端连接记录中确认 `RuleSet(SKULL_IPCheck) → 全球手动`。`国外流量` 可继续选其它节点或自动测速，无需改动。
+
+[IP.NET.COFFEE](https://ip.net.coffee/) 的「我的 IP 查询」页面及其回显源（`2026.ip138.com`、`my.ip.cn`、`myip.ipip.net`）均已纳入清单；「分流出口 IP 汇总」中的独立探针仍按各自原有规则分流。
 
 **应用内置检测同样使用「全球手动」：**
 
