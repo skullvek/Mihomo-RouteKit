@@ -250,6 +250,8 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
       // Reject markers produce a route log but no useful DNS reply.
       await resolver.resolve4(traceQuery).catch(() => {});
       await checkTCP(traceHost + ':443', /match AND\(.*InType,INNER.* using 全球手动\[RouteMarker\]/);
+      // Restore the UDP-disabled node for the provider refresh checks below.
+      await select('自动选择', proxies['自动选择'].now);
     }
     setDirectAvailable();
     await request(endpoint + '/providers/rules/SKULL_CustomDirect', {method: 'PUT'});
