@@ -91,9 +91,10 @@ fn config_contracts(profile: &Profile, config: &Value) {
     assert_eq!(dns.nameserver_policy[0].key, PolicyKey::RuleSet("SKULL_Lan".into()));
     assert_eq!(dns.nameserver_policy[0].servers[0].scheme, UpstreamScheme::System);
     assert!(profile.store_fake_ip);
-    let known: HashSet<&str> = concord_config::builtin::names()
-        .chain(profile.groups.iter().map(|g| g.name.as_str()))
-        .chain(profile.proxies.iter().map(|p| p.name.as_str())).collect();
+    // Built-in names are 'static while group and proxy names borrow `profile`; own all of them.
+    let known: HashSet<String> = concord_config::builtin::names().map(str::to_string)
+        .chain(profile.groups.iter().map(|g| g.name.clone()))
+        .chain(profile.proxies.iter().map(|p| p.name.clone())).collect();
     assert!(dns.upstream_proxy_names().all(|name| known.contains(name)));
     let warnings = profile.warnings();
     println!("Concord load report: {}", serde_json::to_string(&warnings).unwrap());
