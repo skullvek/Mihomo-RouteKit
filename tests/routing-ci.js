@@ -160,7 +160,7 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     [cnAI, /RuleSet\(SKULL_China\) using DIRECT/],
     ['unclassified.example', /match Match using REJECT/i]
   ];
-  out.hosts = Object.fromEntries([...probes.map(([host]) => host), 'next.example', 'new-proxy.example', 'fresh.today.ai'].map(host => [host, '127.0.0.1']));
+  out.hosts = Object.fromEntries([...probes.map(([host]) => host), 'next.example', 'new-proxy.example', 'fresh.today.ai', 'after-refresh.16688.store', 'after-refresh.qoder.com'].map(host => [host, '127.0.0.1']));
   out.hosts['overseas.example'] = '127.0.0.2'; // Would otherwise hit the synthetic ChinaIP direct rule.
   if (checkInnerTrace) {
     assert.ok(out.rules.includes(FLCLASH_TRACE + ',全球手动'));
@@ -285,6 +285,9 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     await request(endpoint + '/providers/rules/SKULL_CustomProxy', {method: 'PUT'});
     await checkRoute('new-proxy.example', /RuleSet\(SKULL_CustomProxy\) using REJECT/);
     await checkRoute('fresh.today.ai', /DomainSuffix\(today\.ai\) using REJECT/);
+    // Successful refreshes replace the embedded fallback snapshots instead of merging with them.
+    await checkRoute('after-refresh.16688.store', /match Match using REJECT/i);
+    await checkRoute('after-refresh.qoder.com', /match Match using REJECT/i);
   } finally {
     if (child) await stop(child, closed);
     for (const socket of sockets) socket.close();

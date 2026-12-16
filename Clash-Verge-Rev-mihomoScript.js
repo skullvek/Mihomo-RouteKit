@@ -1,5 +1,5 @@
 // Clash Verge Rev 全局扩展脚本
-// Version: 2026.12.15-r1
+// Version: 2026.12.16-r1
 // 生成自 src/routekit.js.in；维护者请使用 scripts/sync-scripts.js。
 // 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；地区聚合（自动测速 + 手动节点，按订阅实际地区动态出现）。
 // 用法：订阅 -> 全局扩展脚本（Script）
@@ -11,15 +11,14 @@ function main(config, profileName) {
     : [];
   // ---------- 0. 基础检查：保留机场 proxies / proxy-providers ----------
   const directProxyCount = Array.isArray(config.proxies) ? config.proxies.length : 0;
-  let providers = config["proxy-providers"];
+  const rawProviders = config["proxy-providers"];
+  const malformedProviders = rawProviders != null &&
+    (typeof rawProviders !== "object" || Array.isArray(rawProviders));
+  let providers = malformedProviders ? {} : rawProviders;
   const providerNames = providers && typeof providers === "object"
     ? Object.keys(providers)
     : [];
   const providerCount = providerNames.length;
-
-  if (directProxyCount === 0 && providerCount === 0) {
-    return config;
-  }
 
   const TEST_URL = "https://www.gstatic.com/generate_204";
   const INTERVAL = 600;
@@ -79,6 +78,15 @@ function main(config, profileName) {
     else omittedCount += 1;
   };
 
+  if (malformedProviders) {
+    providers = config["proxy-providers"] = {};
+    report("代理提供者", "原配置的 proxy-providers 不是映射，已忽略");
+  }
+
+  if (directProxyCount === 0 && providerCount === 0) {
+    return config;
+  }
+
   // provider 自身的探测设置和自动组的共用测速 URL 是两套任务。
   // 保留有效设置，不把 provider 自测的 URL 传播到脚本生成的测速组。
   const ensureProviderHealthCheck = (provider) => {
@@ -135,7 +143,7 @@ function main(config, profileName) {
 
   // 仅排除明确的信息/提醒节点，避免误伤“香港01｜不限流量”等正常节点。
   const PSEUDO_PATTERN_BODY =
-    "到期|过期|剩余(?:流量|时间|天数|[:：]|\\s*\\d)|流量(?:剩余|到期|重置|[:：]\\s*\\d)|套餐(?:到期|剩余|[:：])|官网(?:地址)?|网址|订阅(?:到期|更新|地址)|(?:更新|刷新)\\s*订阅|(?:下次|距离).*重置|公告(?:[:：]|$)|通知(?:[:：]|$)|提示(?:[:：]|$)|教程(?:[:：]|$)|使用说明|使用须知|客服(?:邮箱|邮件|电邮)?\\s*(?:[:：]|$)|(?:^|[^A-Za-z])(?:TG|Telegram)\\s*(?:交流[群组]|群组|群|频道)\\s*(?:[:：|｜@]|$)|联系(?:客服)?|有超时|超时.*重启|请.*重启网络|重启.*网络|Expire(?:d)?(?:\\s*[:：]|\\s*\\d|$)|Traffic(?:\\s*(?:Left|Remaining)|[:：]\\s*\\d)|Remaining(?:\\s*Traffic)?|Website(?:\\s*[:：]|$)|(?:^|[^A-Za-z])(?:USED|TOTAL)(?:\\s*[:：]\\s*\\d)|(?:^|[^A-Za-z])(?:EMAIL|Panel|Channel|Author)\\s*[:：]|工单\\s*[:：]";
+    "到期|过期|剩余(?:流量|时间|天数|[:：]|\\s*\\d)|流量(?:剩余|到期|重置|[:：]\\s*\\d)|套餐(?:到期|剩余|信息|[:：])|官网(?:地址)?|网址|订阅(?:到期|更新|地址)|(?:更新|刷新)\\s*订阅|(?:下次|距离).*重置|公告(?:[:：]|$)|通知(?:[:：]|$)|提示(?:[:：]|$)|教程(?:[:：]|$)|使用说明|使用须知|客服(?:邮箱|邮件|电邮)?\\s*(?:[:：]|$)|(?:^|[^A-Za-z])(?:TG|Telegram)\\s*(?:交流[群组]|群组|群|频道)\\s*(?:[:：|｜@]|$)|联系(?:客服)?|有超时|超时.*重启|请.*重启网络|重启.*网络|Expire(?:d)?(?:\\s*[:：]|\\s*\\d|$)|Traffic(?:\\s*(?:Left|Remaining)|[:：]\\s*\\d)|Remaining(?:\\s*Traffic)?|Website(?:\\s*[:：]|$)|(?:^|[^A-Za-z])(?:USED|TOTAL)(?:\\s*[:：]\\s*\\d)|(?:^|[^A-Za-z])(?:EMAIL|Panel|Channel|Author)\\s*[:：]|工单\\s*[:：]";
 
   const EXCLUDE = `(?i)(${PSEUDO_PATTERN_BODY})`;
 
@@ -1301,9 +1309,13 @@ function main(config, profileName) {
       : {};
   const oldFilterMode = oldDns["fake-ip-filter-mode"];
   const compatibleFilter = oldFilterMode == null || oldFilterMode === "blacklist";
-  const inheritedFilter = compatibleFilter && Array.isArray(oldDns["fake-ip-filter"])
+  const rawInheritedFilter = compatibleFilter && Array.isArray(oldDns["fake-ip-filter"])
     ? oldDns["fake-ip-filter"]
     : [];
+  const inheritedFilter = rawInheritedFilter.filter((entry) => typeof entry === "string");
+  if (inheritedFilter.length !== rawInheritedFilter.length) {
+    report("DNS 继承", "原 DNS fake-ip-filter 含非字符串条目，已忽略");
+  }
   if (!compatibleFilter && Array.isArray(oldDns["fake-ip-filter"]) && oldDns["fake-ip-filter"].length > 0) {
     report("DNS 继承", `原 DNS fake-ip-filter 使用「${oldFilterMode}」模式，与脚本 blacklist 不兼容；已使用脚本基础排除项`);
   }
@@ -1397,7 +1409,10 @@ function main(config, profileName) {
   // 全部属于客户端的 TUN 权威键：只要客户端生成的配置里原本存在该键，脚本写入的值
   // 都会在脚本执行之后被 enforce_tun 回写覆盖。因此这里只在键缺失时补默认值，
   // 不再无条件硬写 true——那会覆盖用户在 YAML 里显式写的 false，且多为无效动作。
-  const oldTun = config.tun || {};
+  const oldTunMalformed = config.tun != null &&
+    (typeof config.tun !== "object" || Array.isArray(config.tun));
+  if (oldTunMalformed) report("TUN", "原配置的 tun 不是映射，已按缺失项补齐");
+  const oldTun = oldTunMalformed ? {} : (config.tun || {});
   const tunDefault = (key, fallback) =>
     oldTun[key] === undefined ? fallback : oldTun[key];
 

@@ -44,7 +44,7 @@
 | 节点整理 | 过滤公告 / 流量提示等伪节点；内联节点按地区分桶、同地区保留订阅原顺序；欧洲与「其他地区」再按国家分组 |
 | Provider | 补齐缺失的健康检查参数，保留显式的 `enable: false`。自动测速组可能另行探测 |
 | DNS | 国内查询直连；默认国外查询经 `国外流量`；提供独立 `direct-nameserver` |
-| 兼容性 | 处理旧组、子规则、两种 tunnel 写法及规则集重名。高频告警按类型采样并保留总数 |
+| 兼容性 | 处理旧组、子规则、两种 tunnel 写法及规则集重名；畸形 `proxy-providers` / Fake-IP 条目 / CVR tun 降级并告警。高频告警按类型采样并保留总数 |
 | 执行效率 | 节点改名/去重后只排序一次；地区单次分类；单次执行内复用编译正则；无节点 dialer 时跳过有效成员图（仍修复引用与纯组循环） |
 | TUN 管理 | Clash Verge Rev 仅补齐缺失的 TUN 默认项；FlClash 的 VPN / TUN 由 App 管理 |
 
@@ -54,10 +54,10 @@
 
 | 客户端 | 平台 | 脚本版本 | 脚本 |
 | --- | --- | --- | --- |
-| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.15-r1` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
-| **FlClash** | Android / Windows / macOS / Linux | `2026.12.15-r1` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
+| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.16-r1` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
+| **FlClash** | Android / Windows / macOS / Linux | `2026.12.16-r1` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
 
-> 两份脚本顶部版本标识当前统一为 `2026.12.15-r1`，并非每次补丁提交都修改版本标识。
+> 两份脚本顶部版本标识当前统一为 `2026.12.16-r1`，并非每次补丁提交都修改版本标识。
 >
 > 脚本需要内核支持 `include-all`、`exclude-type`、Rule Providers、`.mrs` 等特性。[Clash Verge Rev v2.6.0](https://github.com/clash-verge-rev/clash-verge-rev/releases/tag/v2.6.0) 使用 Mihomo v1.19.35。[FlClash v0.9.6](https://github.com/concord-net/FlClash/releases/tag/v0.9.6) 已切换到 [Concord](https://github.com/concord-net/concord/tree/1a5fa60285bc2a864a5cd539c55a81f13b31eba0)。请按客户端选脚本，Mihomo 测试结果不能直接用于判断 Concord 的兼容性。
 
@@ -574,6 +574,7 @@ fake-ip-filter-mode: blacklist
 | Bootstrap | `223.5.5.5` / `119.29.29.29` | 本地 |
 | 默认 / 国外域名 | Cloudflare DoH / Google DoH | `#国外流量` |
 | Gemini 固定后缀与 `SKULL_Gemini` | Cloudflare DoH / Google DoH | `#Gemini / NotebookLM` |
+| `SKULL_OpenAI` / `SKULL_Claude` | Cloudflare DoH / Google DoH | `#ChatGPT` / `#Claude` |
 | LAN / 私有域名 | 系统 DNS | `system` |
 | 中国域名 / 自定义直连 / Apple CN / Microsoft CN | AliDNS DoH / DNSPod DoH | `#DIRECT` |
 | `pool.ntp.org` 及子域名（FlClash） | AliDNS DoH / DNSPod DoH | `#DIRECT` |
@@ -641,6 +642,8 @@ FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 D
 > 客户端在脚本执行失败时可能中止或放弃本次覆写，因此脚本优先采用“就地降级 + 日志告警”，而不是直接抛错。对于无法安全解析的依赖，降级目标使用 `REJECT` 而不是 `DIRECT`，避免未知流量意外直连。
 
 日志带 `[SKULL]` 前缀。每类异常最多展示 8 条样本，一次运行最多输出 64 条详情（含提示），长文本按 640 个 UTF-16 码元截断。另留一条异常总数汇总，有省略时列出分类计数。日志接口不可用时仍继续生成配置。
+
+- 畸形输入降级：非映射的 `proxy-providers`、兼容 blacklist 模式下 `fake-ip-filter` 的非字符串条目，以及 Clash Verge Rev 非对象 `tun` 会被忽略或按缺失项补齐，并记录 `[SKULL]` 告警，避免把畸形值原样交给内核。
 
 ---
 

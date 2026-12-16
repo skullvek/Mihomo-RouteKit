@@ -270,7 +270,7 @@ for (const file of SCRIPTS) {
   });
   test(`${file}: information nodes removed without removing real nodes`, () => {
     const real = ['香港01｜不限流量', 'NRT Panel Premium', 'SIN Channel 01', 'TPE Author 02', '美国 USED Premium', '新加坡 TOTAL Premium', '机场专线 SIN 01'];
-    const fake = ['USED: 12 GB', 'TOTAL: 100 GB', 'EXPIRE: 2027-01-01', 'EMAIL: support@example.com', 'Panel: https://example.com', 'Channel: @notice', 'Author: someone', '工单：https://example.com'];
+    const fake = ['USED: 12 GB', 'TOTAL: 100 GB', 'EXPIRE: 2027-01-01', 'EMAIL: support@example.com', 'Panel: https://example.com', 'Channel: @notice', 'Author: someone', '工单：https://example.com', '套餐信息', '套餐到期'];
     const c = execute(file, {proxies: [...real, ...fake].map(name => ({name, type: 'ss'}))});
     const manual = c['proxy-groups'].find(g => g.name === '全球手动');
     for (const name of real) assert.ok(manual.proxies.includes(name), name);
@@ -403,6 +403,66 @@ for (const file of SCRIPTS) {
     const c = execute(file, {...fixture('direct-proxies'), profile: 'oops'});
     assert.equal(c.profile['store-fake-ip'], true);
     assert.equal(Object.hasOwn(c.profile, '0'), false);
+  });
+  test(`${file}: malformed inherited DNS entries, provider maps and CVR tun degrade safely`, () => {
+    const diagnostics = [];
+    const input = fixture('direct-proxies');
+    input.dns = {'fake-ip-filter-mode': 'blacklist', 'fake-ip-filter': [{bad: true}, 7, '+.kept.example']};
+    const out = execute(file, input, {diagnostics});
+    assert.ok(out.dns['fake-ip-filter'].every((value) => typeof value === 'string'));
+    assert.ok(out.dns['fake-ip-filter'].includes('+.kept.example'));
+    assert.ok(diagnostics.some((message) => message.includes('非字符串')));
+
+    const providerDiagnostics = [];
+    const providers = fixture('provider-only');
+    providers['proxy-providers'] = [{type: 'inline', payload: [{name: '香港01', type: 'ss'}]}];
+    const providerOut = execute(file, providers, {diagnostics: providerDiagnostics});
+    assert.deepEqual(providerOut['proxy-providers'], {});
+    assert.ok(providerDiagnostics.some((message) => message.includes('不是映射')));
+    assert.equal(Object.hasOwn(providerOut, 'proxy-groups'), false);
+
+    if (file === SCRIPTS[0]) {
+      const tunDiagnostics = [];
+      const tunOut = execute(file, {...fixture('direct-proxies'), tun: 'bad'}, {diagnostics: tunDiagnostics});
+      assert.equal(Object.hasOwn(tunOut.tun, '0'), false);
+      assert.equal(tunOut.tun.enable, false);
+      assert.ok(tunDiagnostics.some((message) => message.includes('不是映射')));
+    }
+  });
+  test(`${file}: provider prefix rename drives region pruning from the final name`, () => {
+    const out = execute(file, {'proxy-providers': {p: {
+      type: 'inline',
+      payload: [{name: '01', type: 'ss'}],
+      override: {'additional-prefix': '香港-'}
+    }}});
+    const groups = out['proxy-groups'].filter((group) => /聚合$|^其他地区$/.test(group.name));
+    assert.deepEqual(groups.map((group) => group.name), ['香港聚合']);
+    assert.ok(out['proxy-groups'].some((group) => group.name === '香港自动' && group.hidden));
+    references(out);
+  });
+  test(`${file}: dependency roots follow aliased legacy groups in every compatible field`, () => {
+    const out = execute(file, {
+      proxies: [{name: '日本01', type: 'ss'}],
+      ntp: {enable: false, 'dialer-proxy': 'Google'},
+      listeners: [{name: 'legacy-listener', type: 'mixed', port: 0, proxy: 'Google'}],
+      'rule-providers': {
+        legacy: {type: 'http', behavior: 'domain', format: 'mrs',
+          url: 'https://rules.example/legacy.mrs', path: './ruleset/legacy.mrs', proxy: 'Google'}
+      },
+      'proxy-providers': {
+        p: {type: 'inline', payload: [{name: '新加坡01', type: 'ss'}], proxy: 'Google'}
+      },
+      'sub-rules': {legacy: ['DOMAIN,legacy.example,Google', 'MATCH,REJECT']},
+      'proxy-groups': [{name: 'Google', type: 'select', proxies: ['日本01']}]
+    });
+    const alias = out['proxy-groups'].find((group) => group.name.startsWith('__SKULL_DEP__Google') && group.hidden);
+    assert.ok(alias);
+    assert.equal(out.ntp['dialer-proxy'], alias.name);
+    assert.equal(out.listeners[0].proxy, alias.name);
+    assert.equal(out['rule-providers'].legacy.proxy, alias.name);
+    assert.equal(out['proxy-providers'].p.proxy, alias.name);
+    assert.equal(out['sub-rules'].legacy[0], 'DOMAIN,legacy.example,' + alias.name);
+    references(out);
   });
 }
 for (const file of SCRIPTS.slice(1)) {
@@ -640,4 +700,53 @@ test('international patches cover overseas services without capturing domestic s
     assert.ok(matchesHost(host, direct), host + ': Wise must bypass the proxy');
     assert.ok(!matchesHost(host, proxy), host + ': Wise must not be captured by the proxy patch');
   }
+});
+
+test('self-maintained patches never cover shared infrastructure parents', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const {ROOT} = require('./helpers');
+  const read = (leaf) => fs.readFileSync(path.join(ROOT, 'rules', leaf), 'utf8')
+    .split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
+  const sharedParents = [
+    'mchost.guru', 'aliyuncs.com', 'tencentcloudapi.com', 'cloudfront.net', 'amazonaws.com',
+    'googleapis.com', 'googleusercontent.com', 'gstatic.com', 'cloudflare.com', 'jsdelivr.net',
+    'fastly.net', 'github.com', 'githubusercontent.com', 'apple.com', 'icloud.com',
+    'microsoft.com', 'tencent.com', 'qq.com', 'baidu.com', 'bilibili.com', 'taobao.com', 'jd.com'
+  ];
+  const covers = (entry, host) => {
+    const base = entry.replace(/^\+\./, '');
+    return entry.startsWith('+.') ? host === base || host.endsWith('.' + base) : host === base;
+  };
+  for (const leaf of ['proxy.list', 'direct.list']) {
+    for (const entry of read(leaf)) {
+      for (const parent of sharedParents) {
+        assert.ok(!covers(entry, parent), `${leaf}: ${entry} must not cover shared parent ${parent}`);
+      }
+    }
+  }
+});
+test('synthetic fixtures use documentation addresses and no proxy credentials', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const {ROOT} = require('./helpers');
+  const files = fs.readdirSync(path.join(ROOT, 'tests/fixtures')).filter((name) => name.endsWith('.json'));
+  assert.equal(files.length, 5);
+  const visit = (value) => {
+    if (typeof value === 'string') {
+      assert.ok(!/^(?:ss|ssr|vmess|trojan|vless|hysteria2?):\/\//i.test(value), value);
+      return;
+    }
+    if (!value || typeof value !== 'object') return;
+    if (Array.isArray(value)) {
+      value.forEach(visit);
+      return;
+    }
+    if ((value.type === 'ss' || value.type === 'ssr') && 'server' in value) {
+      assert.match(value.server, /^192\.0\.2\./, 'fixture server must use documentation IPs');
+    }
+    if ('password' in value) assert.equal(value.password, 'test');
+    Object.values(value).forEach(visit);
+  };
+  for (const name of files) visit(JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures', name), 'utf8')));
 });
