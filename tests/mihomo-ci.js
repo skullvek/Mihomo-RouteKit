@@ -156,8 +156,10 @@ async function runtime(item, config, directory) {
       fs.writeFileSync(path.join(directory, 'proxies.json'), JSON.stringify(proxies, null, 2));
     });
     if (item.label === 'remote-fallback') {
-      await eventually('HTTP initial fallback', child, () => log, async () => {
-        assert.deepEqual((await snapshot())['全球手动'].all, ['香港备用']);
+      // Wait until the initial fetch is applied. Its inventory differs from the inline
+      // fallback, so a forced refresh can never be overwritten by a late initial result.
+      await eventually('HTTP initial inventory', child, () => log, async () => {
+        assert.deepEqual((await snapshot())['全球手动'].all, ['香港初始01']);
       });
       // The loopback server now serves a different, complete inventory. Force a real update.
       item.setRemote([node('日本远端01'), node('美国远端01')]);
@@ -218,7 +220,8 @@ async function main() {
       for (const source of all) {
         const item = {...source, input: clone(source.input)};
         if (item.label === 'remote-fallback') {
-          remoteNodes = [node('香港备用')];
+          // Distinct from the inline fallback payload, so the first fetch is observable.
+          remoteNodes = [node('香港初始01')];
           item.input['proxy-providers'].p.url = origin + '/provider';
           item.setRemote = nodes => { remoteNodes = nodes; };
         }
