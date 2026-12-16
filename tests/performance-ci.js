@@ -8,6 +8,7 @@ const vm = require('node:vm');
 const {execFileSync} = require('node:child_process');
 const {performance} = require('node:perf_hooks');
 const {ROOT, SCRIPTS, FLCLASH_TRACE, readRuleList} = require('./helpers');
+const {expectedCompat, expectedDiagnostics} = require('./compat-delta');
 const {node} = require('./repair-cases');
 const BASELINE = '3b869b557381110754b8768b39d104be63ee03b2';
 const PROXY_FALLBACK_SNAPSHOT = '9dc4b414cfe05b9c198a89618cee8dbf1aa0ede4';
@@ -125,7 +126,7 @@ function expectedRouting(output, file) {
   providers.SKULL_Claude.payload = ['+.anthropic.com', '+.claude.ai'];
   providers.SKULL_IPCheck = {type: 'inline', behavior: 'domain', format: 'text', payload: ipCheckPayload};
   providers.SKULL_ChinaAIInternational = {type: 'inline', behavior: 'domain', format: 'text', payload: aiInternationalPayload};
-  return output;
+  return expectedCompat(output, file);
 }
 
 function compilationCount(file, source, input) {
@@ -191,7 +192,7 @@ for (const item of cases) {
   if (expected.dns?.['nameserver-policy']) {
     assert.deepEqual(Object.keys(actual.dns['nameserver-policy']), Object.keys(expected.dns['nameserver-policy']));
   }
-  assert.deepEqual(newRun.diagnostics, oldRun.diagnostics, item.script + ': diagnostics / ' + item.label);
+  assert.deepEqual(newRun.diagnostics, expectedDiagnostics(oldRun.diagnostics), item.script + ': diagnostics / ' + item.label);
   evidence.equivalence += 1;
 }
 // Reuse one engine per script across disjoint inputs: cache state must never leak
@@ -208,7 +209,7 @@ for (const file of SCRIPTS) {
     if (expected.dns?.['nameserver-policy']) {
       assert.deepEqual(Object.keys(actual.dns['nameserver-policy']), Object.keys(expected.dns['nameserver-policy']));
     }
-    assert.deepEqual(newRun.diagnostics, oldRun.diagnostics, file + ': reused VM diagnostics / ' + item.label);
+    assert.deepEqual(newRun.diagnostics, expectedDiagnostics(oldRun.diagnostics), file + ': reused VM diagnostics / ' + item.label);
     evidence.equivalence += 1;
   }
 }

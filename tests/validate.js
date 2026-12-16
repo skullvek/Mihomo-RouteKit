@@ -3,7 +3,25 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {SCRIPTS, FLCLASH_TRACE, fixture, readRuleList, execute} = require('./helpers');
 const AI_INTERNATIONAL = '国产 AI 国际版';
-const INLINE_SKULL_PROVIDERS = new Set(['SKULL_IPCheck', 'SKULL_ChinaAIInternational']);
+const LOCAL_DNS = new Set(['SKULL_GeminiLocal', 'SKULL_CoreProxy']);
+const INLINE_SKULL_PROVIDERS = new Set(['SKULL_IPCheck', 'SKULL_ChinaAIInternational', ...LOCAL_DNS]);
+// Compare the ordered policies at domain granularity, including CVR's two local DNS sets.
+function expandedPolicy(config) {
+  const entries = [];
+  for (const [key, servers] of Object.entries(config.dns['nameserver-policy'])) {
+    const set = /^rule-set:(.+)$/i.exec(key)?.[1];
+    if (LOCAL_DNS.has(set)) {
+      const provider = config['rule-providers'][set];
+      assert.equal(provider.type, 'inline');
+      assert.equal(provider.behavior, 'domain');
+      assert.equal(provider.format, 'text');
+      for (const domain of provider.payload) entries.push([domain, servers]);
+    } else entries.push([set ? 'rule-set:' + set : key, servers]);
+  }
+  const result = Object.fromEntries(entries);
+  assert.equal(Object.keys(result).length, entries.length, 'duplicate DNS key after expansion');
+  return result;
+}
 const BUILTINS = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'PASS-RULE', 'COMPATIBLE', 'GLOBAL']);
 function references(config) {
   const groups = config['proxy-groups'];
@@ -36,7 +54,7 @@ function references(config) {
   }
   const dns = config.dns;
   for (const ref of [...dns['fake-ip-filter'], ...Object.keys(dns['nameserver-policy'])]) {
-    if (ref.startsWith('rule-set:')) {
+    if (/^rule-set:/i.test(ref)) {
       for (const name of ref.slice(9).split(',')) {
         assert.ok(providers[name], `DNS provider ${name}`);
         assert.equal(providers[name].behavior, 'domain');
@@ -68,7 +86,7 @@ for (const file of SCRIPTS) {
   });
   test(`${file}: core design contracts`, () => {
     const c = execute(file, fixture('direct-proxies'));
-    assert.equal(Object.keys(c['rule-providers']).filter(name => name.startsWith('SKULL_')).length, 43);
+    assert.equal(Object.keys(c['rule-providers']).filter(name => name.startsWith('SKULL_')).length, file === SCRIPTS[0] ? 45 : 43);
     // 香港 + 美国两个地区：4 基础 + 4 AI + 10 服务 + 2 聚合 + 2 隐藏自动 = 22。
     assert.equal(c['proxy-groups'].length, 22);
     const regionNames = c['proxy-groups'].map(g => g.name).filter(name => /聚合$|^其他地区$/.test(name));
@@ -109,9 +127,9 @@ for (const file of SCRIPTS) {
   });
   test(`${file}: mandatory proxy routes reject an unsupported UDP outbound before weaker matches`, () => {
     const {rules} = execute(file, fixture('direct-proxies'));
-    assert.equal(rules.length, file === SCRIPTS[0] ? 65 : 69);
+    assert.equal(rules.length, file === SCRIPTS[0] ? 69 : 73);
     const gemini = rules.filter(rule => rule.startsWith('DOMAIN-SUFFIX,') && rule.endsWith(',Gemini / NotebookLM'));
-    assert.equal(gemini.length, 5);
+    assert.equal(gemini.length, 7);
     for (const rule of [...gemini, 'RULE-SET,SKULL_OpenAI,ChatGPT', 'RULE-SET,SKULL_Claude,Claude',
       'RULE-SET,SKULL_Gemini,Gemini / NotebookLM', `RULE-SET,SKULL_ChinaAIInternational,${AI_INTERNATIONAL}`,
       'DOMAIN-SUFFIX,today.ai,国外流量',
@@ -123,10 +141,10 @@ for (const file of SCRIPTS) {
   });
   test(`${file}: Gemini suffixes use their routed DNS group and critical sets have local fallback`, () => {
     const out = execute(file, fixture('direct-proxies'));
-    const policy = out.dns['nameserver-policy'];
+    const policy = expandedPolicy(out);
     const keys = Object.keys(policy);
     assert.ok(keys.indexOf('rule-set:SKULL_Lan') < keys.indexOf('+.ai.google.dev'));
-    for (const domain of ['notebooklm.google', 'notebooklm.google.com', 'aistudio.google.com', 'ai.google.dev', 'generativelanguage.googleapis.com']) {
+    for (const domain of ['notebooklm.google', 'notebooklm.google.com', 'aistudio.google.com', 'ai.google.dev', 'generativelanguage.googleapis.com', 'gemini.google.com', 'gemini.google']) {
       assert.deepEqual(policy['+.' + domain], policy['rule-set:SKULL_Gemini']);
       assert.ok(keys.indexOf('+.' + domain) < keys.indexOf('rule-set:SKULL_China'));
     }
@@ -142,7 +160,7 @@ for (const file of SCRIPTS) {
     const position = out.rules.indexOf('DOMAIN-SUFFIX,today.ai,国外流量');
     assert.ok(position >= 0 && position < out.rules.indexOf('RULE-SET,SKULL_CustomDirect,DIRECT'));
     assert.ok(out.rules.indexOf('RULE-SET,SKULL_Foreign,REJECT') < out.rules.indexOf('RULE-SET,SKULL_ChinaIP,DIRECT'));
-    const policy = out.dns['nameserver-policy'];
+    const policy = expandedPolicy(out);
     const keys = Object.keys(policy);
     assert.ok(keys.includes('+.today.ai') && keys.indexOf('+.today.ai') < keys.indexOf('rule-set:SKULL_CustomDirect'));
     assert.deepEqual(policy['+.today.ai'], policy['rule-set:SKULL_CustomProxy']);
@@ -166,7 +184,7 @@ for (const file of SCRIPTS) {
       assert.ok(index > last, rule);
       last = index;
     }
-    const policy = out.dns['nameserver-policy'];
+    const policy = expandedPolicy(out);
     const keys = Object.keys(policy);
     const key = 'rule-set:SKULL_ChinaAIInternational';
     assert.deepEqual(policy[key], [`https://1.1.1.1/dns-query#${AI_INTERNATIONAL}`, `https://8.8.8.8/dns-query#${AI_INTERNATIONAL}`]);
@@ -188,7 +206,7 @@ for (const file of SCRIPTS) {
     for (const other of ['SKULL_CustomDirect', 'SKULL_CustomProxy', 'SKULL_China', 'SKULL_Foreign']) {
       assert.ok(rules.findIndex(rule => rule.startsWith(`RULE-SET,${other},`)) > position, other);
     }
-    const policy = out.dns['nameserver-policy'];
+    const policy = expandedPolicy(out);
     const key = 'rule-set:SKULL_IPCheck';
     assert.deepEqual(policy[key], ['https://1.1.1.1/dns-query#全球手动', 'https://8.8.8.8/dns-query#全球手动']);
     const keys = Object.keys(policy);
@@ -298,8 +316,8 @@ for (const file of SCRIPTS) {
     for (let i = 1; i < order.length; i++) assert.ok(index(order[i]) > index(order[i - 1]), order[i]);
     assert.ok(c.rules.includes('RULE-SET,SKULL_CustomDirect,DIRECT'));
     assert.ok(c.rules.includes('RULE-SET,SKULL_CustomProxy,国外流量'));
-    assert.ok(c.dns['nameserver-policy']['rule-set:SKULL_CustomDirect'].every(url => url.endsWith('#DIRECT')));
-    assert.ok(c.dns['nameserver-policy']['rule-set:SKULL_CustomProxy'].every(url => url.endsWith('#国外流量')));
+    assert.ok(expandedPolicy(c)['rule-set:SKULL_CustomDirect'].every(url => url.endsWith('#DIRECT')));
+    assert.ok(expandedPolicy(c)['rule-set:SKULL_CustomProxy'].every(url => url.endsWith('#国外流量')));
     for (const [name, leaf] of [['SKULL_CustomDirect', 'direct.list'], ['SKULL_CustomProxy', 'proxy.list'], ['SKULL_FakeIPFilter', 'fake-ip-filter.list']]) {
       const p = c['rule-providers'][name];
       assert.equal(p.behavior, 'domain'); assert.equal(p.format, 'text');
@@ -457,11 +475,17 @@ test('Clash Verge Rev / FlClash: defaults agree except FlClash NTP and inner IP 
       FLCLASH_TRACE + ',全球手动', FLCLASH_TRACE + ',REJECT'
     ]);
     assert.deepEqual(a.rules, b.rules.filter(rule => !flClashOnly.has(rule)));
-    assert.deepEqual(a['rule-providers'], b['rule-providers']);
+    const {SKULL_GeminiLocal, SKULL_CoreProxy, ...sharedProviders} = a['rule-providers'];
+    assert.deepEqual(sharedProviders, b['rule-providers']);
+    assert.deepEqual(SKULL_GeminiLocal.payload, a.rules.filter(rule => rule.startsWith('DOMAIN-SUFFIX,') &&
+      rule.endsWith(',Gemini / NotebookLM')).map(rule => '+.' + rule.split(',')[1]));
+    assert.deepEqual(SKULL_CoreProxy.payload, ['+.today.ai']);
+    assert.ok(Object.keys(b.dns['nameserver-policy']).every(key => key.startsWith('rule-set:') || key.startsWith('+.')));
+    const desktop = expandedPolicy(a);
     const {'+.pool.ntp.org': ntp, ...sharedPolicy} = b.dns['nameserver-policy'];
     assert.ok(ntp);
-    assert.deepEqual(a.dns['nameserver-policy'], sharedPolicy);
-    assert.deepEqual(Object.keys(a.dns['nameserver-policy']), Object.keys(sharedPolicy));
+    assert.deepEqual(desktop, sharedPolicy);
+    assert.deepEqual(Object.keys(desktop), Object.keys(sharedPolicy));
     assert.deepEqual(a.dns['fake-ip-filter'], b.dns['fake-ip-filter']);
   }
 });

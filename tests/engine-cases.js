@@ -33,6 +33,10 @@ for (const script of SCRIPTS) {
 
 module.exports = {cases};
 if (require.main === module) {
+  // These new repairs intentionally differ from both historical performance baselines.
+  for (const script of SCRIPTS) for (const {label, input} of require('./compat-cases')) {
+    cases.push({script, label: 'compat-' + label, input});
+  }
   for (const item of cases) item.expected = execute(item.script, item.input);
   process.stdout.write(JSON.stringify(cases));
 }

@@ -11,8 +11,12 @@ const {spawn} = require('node:child_process');
 const {once} = require('node:events');
 const {SCRIPTS, execute, fixture} = require('./helpers');
 const {cases, node} = require('./repair-cases');
-const {routingRuntime} = require('./routing-ci');
+const {routingRuntime, fakeIpRuntime} = require('./routing-ci');
+const {healthRuntime} = require('./health-ci');
+const compatCases = require('./compat-cases');
 const binary = path.resolve(process.argv[2] || '');
+const expectedVersion = process.argv[3];
+const pinnedVersions = new Map([['v1.19.33', /\bv1\.19\.33\b/], ['v1.19.35', /\bv1\.19\.35\b/]]);
 let artifacts;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -73,8 +77,8 @@ function fullConfig(output, directory, origin) {
   Object.assign(out, {port: 0, 'socks-port': 0, 'mixed-port': 0, 'redir-port': 0, 'tproxy-port': 0,
     'allow-lan': false, 'bind-address': '127.0.0.1', 'external-controller': '',
     'geo-auto-update': false, 'log-level': 'info', tun: {enable: false}, ntp: {enable: false}});
+  // Tunnels are parsed by -t; no extra listeners are started by the test process.
   delete out.listeners;
-  delete out.tunnels;
   delete out['external-ui'];
   out.profile = {'store-selected': false, 'store-fake-ip': false};
   const domainFile = path.join(directory, 'domains.list');
@@ -90,6 +94,9 @@ function fullConfig(output, directory, origin) {
     const uniquePath = path.join(directory, name + '.list');
     fs.copyFileSync(out['rule-providers'][name].path, uniquePath);
     out['rule-providers'][name].path = uniquePath;
+  }
+  for (const group of out['proxy-groups']) {
+    if (group.url) group.url = origin + '/health';
   }
   for (const [name, provider] of Object.entries(out['proxy-providers'] || {})) {
     provider['health-check'] = {enable: false, url: origin + '/health', interval: 0};
@@ -109,12 +116,14 @@ function assertSource(item, output) {
   if (item.providerDialer) assert.equal(output['proxy-providers'].p.override['dialer-proxy'], item.providerDialer);
   if (item.brokenNodeCycle) assert.ok(output.proxies.some(p => p['dialer-proxy'] === 'REJECT'));
   if (item.subRules) assert.deepEqual(output['sub-rules'], item.subRules);
+  if (item.tunnels) assert.deepEqual(output.tunnels, item.tunnels);
 }
 async function runtime(item, config, directory) {
   const port = await reservePort();
   const out = clone(config);
   out.dns = {enable: false};
   out.rules = ['MATCH,REJECT'];
+  delete out.tunnels;
   delete out['rule-providers'];
   out['external-controller'] = '127.0.0.1:' + port;
   // Membership uses the common group base. Select disables all periodic group probes;
@@ -168,7 +177,8 @@ async function runtime(item, config, directory) {
 }
 async function main() {
   assert.ok(process.env.CI, 'Real-core runner is CI-only; do not run against local user settings.');
-  assert.ok(process.argv[2] && fs.statSync(binary).isFile(), 'Pass the pinned Mihomo v1.19.33 binary path.');
+  assert.ok(process.argv[2] && fs.statSync(binary).isFile() && pinnedVersions.has(expectedVersion),
+    'Pass the pinned Mihomo binary path and version: v1.19.33 or v1.19.35.');
   artifacts = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'mihomo-ci-'));
   console.log('Synthetic core artifacts: ' + artifacts);
   const version = spawn(binary, ['-v'], {stdio: ['ignore', 'pipe', 'pipe']});
@@ -180,7 +190,8 @@ async function main() {
   try {
     const [versionCode] = await versionClosed;
     assert.equal(versionCode, 0);
-    assert.match(versionLog, /v1\.19\.33\b/);
+    assert.match(versionLog, pinnedVersions.get(expectedVersion));
+    console.log(`Mihomo version: ${versionLog.trim()}`);
   } finally {
     clearTimeout(versionTimer);
     await stop(version, versionClosed);
@@ -188,7 +199,7 @@ async function main() {
   let remoteNodes = [node('香港备用')];
   let directAvailable = false;
   const server = http.createServer((req, res) => {
-    if (['/SKULL_Lan', '/SKULL_CustomDirect', '/SKULL_CustomProxy', '/SKULL_OpenAI', '/SKULL_Claude'].includes(req.url)) {
+    if (['/SKULL_Lan', '/SKULL_CustomDirect', '/SKULL_CustomProxy', '/SKULL_OpenAI', '/SKULL_Claude', '/SKULL_Gemini'].includes(req.url)) {
       const available = (req.url === '/SKULL_CustomDirect' || req.url === '/SKULL_CustomProxy') && directAvailable;
       res.writeHead(available ? 200 : 404, {'Content-Type': 'text/plain'});
       res.end(!available ? 'unavailable\n' : req.url === '/SKULL_CustomProxy'
@@ -203,7 +214,7 @@ async function main() {
     for (const [index, script] of SCRIPTS.entries()) {
       const all = ['direct-proxies', 'provider-only', 'mixed-provider', 'naming-conflict', 'dialer-loop']
         .map(name => ({label: 'fixture-' + name, input: fixture(name)}))
-        .concat(cases.filter(item => !item.unitOnly));
+        .concat(cases.filter(item => !item.unitOnly), compatCases);
       for (const source of all) {
         const item = {...source, input: clone(source.input)};
         if (item.label === 'remote-fallback') {
@@ -230,10 +241,17 @@ async function main() {
       directAvailable = false;
       const directory = path.join(artifacts, index + '-routing');
       fs.mkdirSync(directory);
-      await routingRuntime(script, directory, origin, () => { directAvailable = true; }, {
-        binary, fullConfig, reservePort, request, eventually, stop
-      });
+      const tools = {binary, fullConfig, reservePort, request, eventually, stop};
+      await routingRuntime(script, directory, origin, () => { directAvailable = true; }, tools);
       console.log(`${script}: UDP routing, DNS policy and rule provider fallback + refresh passed`);
+      const fakeIp = path.join(artifacts, index + '-fake-ip');
+      fs.mkdirSync(fakeIp);
+      await fakeIpRuntime(script, fakeIp, origin, tools);
+      console.log(`${script}: Fake-IP stays enabled and honors local, inherited and provider exclusions`);
+      const health = path.join(artifacts, index + '-health');
+      fs.mkdirSync(health);
+      await healthRuntime(script, health, origin, tools);
+      console.log(`${script}: URLTest measured with both same and different provider check URLs`);
     }
   } finally {
     if (server.listening) await new Promise(resolve => server.close(resolve));

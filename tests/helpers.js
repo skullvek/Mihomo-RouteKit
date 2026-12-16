@@ -15,10 +15,10 @@ function readRuleList(name) {
 function execute(file, input, options = {}) {
   const context = vm.createContext({
     input: JSON.parse(JSON.stringify(input)),
-    console: {error(message) { if (options.diagnostics) options.diagnostics.push(String(message)); }}
+    console: options.console || {error(message) { if (options.diagnostics) options.diagnostics.push(String(message)); }}
   });
   if (options.noFromEntries) vm.runInContext('Object.fromEntries = undefined', context);
-  new vm.Script(fs.readFileSync(path.join(ROOT, file), 'utf8'), {filename: file}).runInContext(context, {timeout: 5000});
+  new vm.Script(options.source ?? fs.readFileSync(path.join(ROOT, file), 'utf8'), {filename: file}).runInContext(context, {timeout: 5000});
 
   return JSON.parse(vm.runInContext('JSON.stringify(main(input))', context, {timeout: 5000}));
 }

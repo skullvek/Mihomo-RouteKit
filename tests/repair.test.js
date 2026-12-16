@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {SCRIPTS, execute} = require('./helpers');
-const {cases} = require('./repair-cases');
+const cases = [...require('./repair-cases').cases, ...require('./compat-cases')];
 
 function assertOutput(item, out) {
   const groups = out['proxy-groups'];
@@ -37,6 +37,7 @@ function assertOutput(item, out) {
     for (const name of byName.keys()) visit(name);
   }
   if (item.subRules) assert.deepEqual(out['sub-rules'], item.subRules);
+  if (item.tunnels) assert.deepEqual(out.tunnels, item.tunnels);
   if (item.input.listeners) assert.deepEqual(out.listeners, item.input.listeners);
   for (const name of item.hiddenGroups || []) assert.equal(groups.find(g => g.name === name)?.hidden, true);
   for (const name of item.absentGroups || []) assert.ok(!groups.some(g => g.name === name));
@@ -53,7 +54,7 @@ test('audit edge cases have identical group/provider/node/sub-rule behavior acro
   for (const item of cases) {
     const diagnostics = SCRIPTS.map(() => []);
     const outputs = SCRIPTS.map((script, i) => execute(script, item.input, {diagnostics: diagnostics[i]}));
-    for (const out of outputs.slice(1)) for (const field of ['proxies', 'proxy-providers', 'proxy-groups', 'sub-rules']) {
+    for (const out of outputs.slice(1)) for (const field of ['proxies', 'proxy-providers', 'proxy-groups', 'sub-rules', 'tunnels']) {
       assert.deepEqual(out[field], outputs[0][field], item.label + ': ' + field);
     }
     for (const messages of diagnostics.slice(1)) assert.deepEqual(messages, diagnostics[0], item.label + ': diagnostics');

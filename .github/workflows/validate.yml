@@ -26,9 +26,11 @@ jobs:
         run: |
           node --check Clash-Verge-Rev-mihomoScript.js
           node --check FlClash-mihomoScript.js
-          for script in tests/*.js; do node --check "$script"; done
+          for script in tests/*.js scripts/*.js; do node --check "$script"; done
+      - name: Compare both standalone scripts with the template and inline lists
+        run: node scripts/sync-scripts.js --check
       - name: Validate behavior, references and rule files
-        run: node --test tests/validate.js tests/repair.test.js
+        run: node --test tests/validate.js tests/repair.test.js tests/compat.test.js
       # Fixed repository scripts only; no event/user text is interpolated into shell commands.
       - name: Check performance budgets and full output equivalence
         run: node tests/performance-ci.js
@@ -52,20 +54,61 @@ jobs:
         run: python -m pip install quickjs==1.19.4
       - name: Check QuickJS behavior against Node
         run: python tests/quickjs_check.py
-      - name: Download pinned Mihomo v1.19.33 (Linux amd64)
+  mihomo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: v1.19.33
+            digest: '132f6f3edf9a65e62f04853aed3358472e0b2b7666daa8419edfa2ddf5bb6323'
+          - version: v1.19.35
+            digest: '1230ba33f77f9da3a79583a4ebaacf12c4fb61884a4e9f178e96ced3f685f72a'
+    env:
+      MIHOMO_VERSION: ${{ matrix.version }}
+      MIHOMO_SHA256: ${{ matrix.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify pinned Mihomo archive (Linux amd64)
         run: |
           mkdir -p "$RUNNER_TEMP/mihomo"
           curl --fail --location --retry 3 \
-            https://github.com/MetaCubeX/mihomo/releases/download/v1.19.33/mihomo-linux-amd64-v1.19.33.gz \
+            "https://github.com/MetaCubeX/mihomo/releases/download/$MIHOMO_VERSION/mihomo-linux-amd64-$MIHOMO_VERSION.gz" \
             --output "$RUNNER_TEMP/mihomo/mihomo.gz"
+          printf '%s  %s\n' "$MIHOMO_SHA256" "$RUNNER_TEMP/mihomo/mihomo.gz" | sha256sum --check -
           gunzip "$RUNNER_TEMP/mihomo/mihomo.gz"
           chmod 755 "$RUNNER_TEMP/mihomo/mihomo"
-      - name: Validate synthetic configs, core membership, routing and DNS policies
-        run: node tests/mihomo-ci.js "$RUNNER_TEMP/mihomo/mihomo"
+      - name: Validate configs, membership, routing, DNS, Fake-IP and URLTest
+        run: node tests/mihomo-ci.js "$RUNNER_TEMP/mihomo/mihomo" "$MIHOMO_VERSION"
       - name: Upload synthetic core evidence on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: synthetic-mihomo-evidence
+          name: synthetic-mihomo-evidence-${{ matrix.version }}
           path: ${{ runner.temp }}/mihomo-ci-*/
           retention-days: 7
+
+  hosts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [cvr, concord]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check synthetic configuration against pinned client code
+        env:
+          HOST_TARGET: ${{ matrix.target }}
+        run: bash tests/host-ci/check.sh "$HOST_TARGET"

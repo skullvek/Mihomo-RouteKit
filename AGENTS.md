@@ -10,12 +10,13 @@
 
 脚本保留订阅里的 `proxies` / `proxy-providers`，**重建**主策略组、主分流规则和整段 DNS，并合并本项目的 Rule Providers。保留 `sub-rules` 并解析其出站依赖。因此换机场通常不用改脚本。
 
-每次执行产出：**18 个固定主策略组 + 每个已确认有节点的地区 2 组**（可见聚合组 + 隐藏 `url-test`；9 个地区全有时共 36 组，单地区机场 20 组，节点清单未知则保留全部地区）、**43 个 `SKULL_*` Rule Provider**（38 个上游 `.mrs` 经 jsDelivr `@meta` + 3 个自维护 `domain/text` 经 Raw + 2 个内置规则集）、**65 / 69 条主分流规则**（Clash Verge Rev / FlClash）、完整 `dns` 段。
+有节点或 provider 时，两端均生成 **18 个固定主策略组 + 每个已确认有节点的地区 2 组**（可见聚合组 + 隐藏 `url-test`，清单未知时保留全部地区）。Clash Verge Rev / FlClash 分别生成 **69 / 73 条主规则**、**45 / 43 个项目规则集**及完整 `dns` 段。两端共用 38 个 `@meta` 上游 `.mrs`、3 个 Raw 补丁和 2 个内置规则集。桌面端另有 2 个本地 DNS 规则集。
 
 ## 2. 目录地图
 
 | 路径 | 作用 | 关键点 |
 | --- | --- | --- |
+| `src/routekit.js.in` / `scripts/sync-scripts.js` | 双端模板与同步工具 | 公共逻辑只改模板，专属代码放在 `// @client cvr` 或 `// @client flclash` 与 `// @endclient` 之间 |
 | `Clash-Verge-Rev-mihomoScript.js` | 桌面端入口 `main(config, profileName)` | 会写 `tun` 缺省项、`mode`、`find-process-mode: strict` |
 | `FlClash-mihomoScript.js` | 多平台入口 `main(config)` | QuickJS 安全：**不用 `Object.fromEntries`、`Intl`**；客户端字段一律不写 |
 | `rules/direct.list` | `SKULL_CustomDirect`，先于 CN 分类直连 | 只写域名，一行一个 |
@@ -26,18 +27,21 @@
 | `tests/validate.js` | `node --test` 回归 | 契约、地区裁剪、两端一致性、规则文件格式 |
 | `tests/fixtures/*.json` | 5 份合成订阅 | 全部假数据，**不得写入真实订阅** |
 | `tests/repair.test.js` / `tests/repair-cases.js` | 审计行为回归与共享合成输入 | 含依赖循环、同名与子规则引用；先补回归再改生产脚本 |
-| `tests/mihomo-ci.js` / `tests/routing-ci.js` | 固定 v1.19.33 真实内核门禁 | 完整合成配置 `-t`、成员与 dialer、回环 UDP、DNS 和规则集更新 |
+| `tests/compat.test.js` / `tests/compat-cases.js` | 兼容性回归 | 对 `6b876fb` 检查预期失败，候选版执行同一断言。新增合成场景在 Node、QuickJS 和 Mihomo 间共享 |
+| `tests/mihomo-ci.js` / `tests/routing-ci.js` / `tests/health-ci.js` | Mihomo v1.19.33 与 v1.19.35 | 合成配置 `-t`、成员与 dialer、回环 UDP、DNS、Fake-IP、规则更新及测速 |
+| `tests/dialer-performance-ci.js` / `tests/compat-delta.js` | 拨号图开销与兼容性预期 | 只转换历史输出中的已审核差异，保留候选完整配置、键序和有序诊断 |
 | `tests/performance-ci.js` | 云端等价性能门禁与基准 | 固定优化前 SHA，完整输出 + 有序告警对拍（含复用 VM），构造次数门禁，计时仅作证据；有意改行为时需同步审查基线与契约 |
 | `tests/engine-cases.js` + `tests/quickjs_check.py` | Node ↔ 真实 QuickJS 对照 | 只在 CI 跑（本地通常没有 `quickjs`） |
-| `.github/workflows/validate.yml` | push / PR / 手动触发 | 语法 → Node → QuickJS → 固定 Mihomo |
+| `.github/workflows/validate.yml` | push / PR / 手动触发 | 生成一致性、Node、QuickJS、两个 Mihomo 版本及 `tests/host-ci/` 的 CVR 和 Concord 检查 |
+| `.github/workflows/upstream.yml` / `tests/upstream.py` | 每周及手动触发 | 单独检查两端引用的上游 `.mrs` 可用性及格式 |
 | `assets/proxy-groups.png` | README「结构总览」用的结构图 | 组顺序或默认值变了必须重画，**图不能与脚本矛盾** |
 | `README.md` | 用户文档 | 见第 5 节的同步点清单 |
 
 ## 3. 不可破坏的契约
 
-1. **两端一致**：共同逻辑必须同时改两份脚本；仅按 3.4 保留客户端差异。
+1. **两端一致**。公共模板和两份内置清单是源码。用 `node scripts/sync-scripts.js --write` 同步两份独立 JS，CI 用 `--check` 比较差异。保持脚本原名与 Raw 下载地址。仅按 3.4 保留客户端差异。
 2. **绝不抛错**：任何异常必须就地降级 + `[SKULL]` 告警。Clash Verge Rev 在脚本抛错时会**丢弃整份覆写**并回退原配置，用户会看到「脚本不生效」。降级目标用 `REJECT` 而不是 `DIRECT`，避免未知流量意外直连。
-3. **`console.error` 只传一个参数**（CVR 注入的 console 会静默丢弃多余参数），先拼好字符串再打印。
+3. **日志限额**。每类异常最多展示 8 条样本，单次运行最多 64 条详情（含提示），正文最多 640 个 UTF-16 码元。另留一行异常汇总，提示不算异常。`console.error` 只传一个字符串，日志失败不能中断配置修复。
 4. **默认值与选项集合**：
 
    | 组 | 类型 | 选项 | 默认 |
@@ -60,10 +64,14 @@
 9. **不得提交**真实订阅 URL、节点密码、UUID、Token、Cookie；测试数据一律用 `*.example` 假域名。
 10. **无缓存保护与继承边界**：`CRITICAL_PROXY_SUFFIXES`、`SKULL_IPCheck`、`SKULL_ChinaAIInternational` 的业务规则及 DNS policy 不依赖远端；HTTP `payload` 只作内置快照，会被有效缓存或下载替换。`SKULL_CustomProxy.payload` 的来源 SHA 记在 `tests/performance-ci.js`，仅在有意刷新快照时更新，不跟随普通热更新。Mihomo 会解析全部 `sub-rules`，因此脚本保留其目标旧组，改写冲突别名；`SUB-RULE` 的目标是子规则名称，不按代理组改写。订阅中的专用入站仍可指定子规则，主规则的出口约束不覆盖该链。
 
+11. **依赖修复**。对象或四段字符串 tunnel 都要检查目标。旧组无成员来源时降级为 `REJECT`。`empty-fallback` 仅引用静态出站。子规则缺失或成环时按原条件拒绝。订阅规则集与项目重名时保留订阅原名，检查项目别名、缓存路径、主规则、DNS 和 Fake-IP 引用。
+12. **特殊出站和测速**。`SPECIAL_TYPES` 同时约束手动组、自动加入的成员及地区裁剪。保留显式 `health-check.enable: false`。不同 URL 的测速组仍可能向 Mihomo 注册额外探测。
+
 ### 3.4 两端允许的差异
 
 | 项 | Clash Verge Rev | FlClash |
 | --- | --- | --- |
+| DNS 策略 | `rule-set:` 前缀分层使用大小写，保持 CVR 排序后 LAN、AI、IP 检测及补丁的优先级。固定后缀使用 `SKULL_GeminiLocal` 和 `SKULL_CoreProxy` | 小写前缀和后缀键，保留原顺序 |
 | `tun` | 只补缺失项，不强制开启 | 不写 |
 | `mode` / `unified-delay` | 写入，但客户端可回写 | 不写 |
 | `tcp-concurrent` / `find-process-mode` | `true` / `strict` | 不写 |
@@ -73,15 +81,15 @@
 
 ## 4. 改一个功能要动哪些文件
 
-- **普通域名判错** → `rules/direct.list` 或 `rules/proxy.list`，不改脚本。新增必须脱离网络数据保护的核心域名才改两份脚本的本地声明及回归。
+- **普通域名判错** → `rules/direct.list` 或 `rules/proxy.list`，不改脚本。需要脱离下载或缓存的核心后缀才改模板中的 `GEMINI_SUFFIXES` 或 `CRITICAL_PROXY_SUFFIXES`，并补充回归。
 - **某服务需要真实 IP** → `rules/fake-ip-filter.list`（只影响 Fake-IP，不改去向）。
 - **公网 IP 回显入口** → `rules/ip-check.list` + 两端 `SKULL_IPCheck.payload`。不加入共享父域、用于对比分流的探针、DNS 泄漏随机域名或公共 STUN；CI 对比内置条目和清单。
 - **客户端内置 IP 检测** → 从对应发布版源码核对所有备用服务。专用主机进入共享清单；FlClash 的 Cloudflare trace 必须保留 `IN-TYPE,INNER`、TCP、精确主机名和端口 443 限定，不加入域名清单或 DNS policy。测试同目标的内核探针与普通请求出口不同；不承诺覆写能接管客户端自行直连的请求。
 - **国产 AI 国际版入口** → `rules/ai-international.list` + 两端 `SKULL_ChinaAIInternational.payload`。用官方文档、地区端点或公开客户端区分国内版；未核实或共用的主机不入新组。普通代理补丁保留，供旧版和未命中内置集的主机使用。
 - **`全球手动` 排序**：地区分桶 + 同地区保留订阅原顺序（`.map(...).sort(rank, country, index)`），不要再引入按名称重排——用户是按机场自己的顺序找节点的。欧洲与「其他地区」是唯一的多国混排大区，桶内用 `countryKey`（节点名开头的国旗，代理对比较，不依赖 `u` 标志）做二级分组，否则机场按线路类型排序时同国家节点会被拆开。
 - **策略组结构、默认值、节点识别、DNS、TUN** → 两端公共逻辑 + `tests/validate.js` + README；策略组展示变化还需同步结构图。
-- **新增服务组**：两份脚本同时加组与规则（检查规则位置），同步测试断言、README 组顺序表和结构图。
-- **地区组按订阅动态出现**：`REGION_AVAILABILITY`（2.1 节，复用 `FILTER` / `REGION_EXCLUDE` 判定节点名；两者都由 `LEADING_BODY` 生成，只匹配节点名第一个 `｜` / `|` 之前的部分）→ `REGION_DEFS` / `ACTIVE_REGIONS`（4 节）→ 组列表用 `...ACTIVE_REGIONS.map(...)` 展开；`preserveDependencies` 里的 `missingRegionNames` 负责把旧组对已跳过地区组的引用改指 `国外流量`。改判定逻辑要同步两份脚本，并在 `tests/validate.js` 的 `region groups follow the subscription` 里补断言。
+- **新增服务组**时在模板内添加组与规则，核对规则位置，同步断言、README 组顺序表和结构图。
+- **地区裁剪**。`REGION_AVAILABILITY` 与手动排序按最终名称复用 `manualRegionRank`。分类与 `FILTER`、`REGION_EXCLUDE` 共用 `leadingPatterns`，仅匹配首个 `｜` 或 `|` 之前的部分。`ACTIVE_REGIONS` 决定展示的组，`missingRegionNames` 将已跳过地区的旧引用改指 `国外流量`。修改时补 `tests/validate.js` 的地区回归。
 
 ## 5. README 同步点
 
@@ -104,8 +112,15 @@ README 记录当前用法与行为。维护变更通过 Git 提交说明记录�
 ```bash
 node --check Clash-Verge-Rev-mihomoScript.js
 node --check FlClash-mihomoScript.js
-node --test tests/validate.js tests/repair.test.js
+node scripts/sync-scripts.js --check
+node --test tests/validate.js tests/repair.test.js tests/compat.test.js
 node tests/performance-ci.js
+node tests/dialer-performance-ci.js
+python -m pip install quickjs==1.19.4
+python tests/quickjs_check.py
+node tests/mihomo-ci.js "$RUNNER_TEMP/mihomo/mihomo" "$MIHOMO_VERSION"
+bash tests/host-ci/check.sh cvr
+bash tests/host-ci/check.sh concord
 
 # 打印每个 fixture 实际建出的地区组，确认裁剪逻辑
 node -e 'const {execute,SCRIPTS,fixture}=require("./tests/helpers");for(const f of SCRIPTS){for(const n of ["direct-proxies","provider-only","mixed-provider"]){const c=execute(f,fixture(n));console.log(f,n,c["proxy-groups"].length,c["proxy-groups"].map(g=>g.name).filter(x=>/聚合$|^其他地区$/.test(x)).join(","));}}'
@@ -115,12 +130,12 @@ node -e 'const {execute,SCRIPTS}=require("./tests/helpers");for(const f of SCRIP
 ```
 
 - QuickJS 对照需要 `python -m pip install quickjs`；Hermes 自带 venv 通常装不了，**交给 CI**（`gh run list -R skullvek/Mihomo-RouteKit -L 3`），并在汇报里说明「CI 通过」而不是「本地通过」。
-- CI 下载固定 `v1.19.33` Linux amd64 `.gz` 内核，运行 `node tests/mihomo-ci.js "$RUNNER_TEMP/mihomo/mihomo"`。完整合成配置保留规则/DNS 引用但使用本地规则文件；`-t` 必须同时满足退出码和 `test is successful` 日志。
-- 运行态检查输出 dialer 与 `/proxies` 成员，含 HTTP fallback 切换日本/美国。副本关闭 DNS/TUN/NTP/入站端口、移除远端规则、MATCH REJECT、禁用测速（组转 select / provider health-check 关闭）；只从回环合成服务器以显式 DIRECT 下载，每个子进程 finally 停止并 wait，失败留配置/日志。CI 不连真实节点；远端规则可达性、客户端后处理、TUN/DNS 泄露仍需设备验证。
+- CI 矩阵将 `MIHOMO_VERSION` 分别设为 `v1.19.33` 与 `v1.19.35`，校验 Linux amd64 压缩包 SHA-256 和 `-v` 输出。`-t` 保留合成 tunnel、规则与 DNS 引用，必须同时满足退出码和 `test is successful` 日志。启动运行态副本前移除 tunnel。
+- 成员检查关闭 DNS、TUN、NTP、入站端口及测速，使用 `MATCH,REJECT`。分流检查通过回环 DNS、HTTP、SOCKS 验证 UDP、冷启动、排序和刷新。Fake-IP 与测速使用单独副本，测速检查同 URL 和不同 URL 的启动请求。禁止连接真实节点。每个子进程在 `finally` 停止并等待回收，失败保留合成证据。客户端后处理和设备 DNS、TUN 另行验证。
 
 ## 7. 版本号与提交
 
-- 版本标识在两份脚本顶部：`// Version: YYYY.MM.DD-rN`。
+- 在 `src/routekit.js.in` 顶部维护 `// Version: YYYY.MM.DD-rN`，同步到两份脚本。
 - **行为变更**（规则、默认值、DNS、组结构）→ 两端统一 bump 版本，并更新 README 的两行版本表与版本说明句。
 - **纯文档 / 纯测试** → 不动版本号。
 - 提交信息用 `feat:` / `fix:` / `docs:` / `test:` 前缀，一句话说清改了什么。

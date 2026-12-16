@@ -1,9 +1,11 @@
 // Clash Verge Rev 全局扩展脚本
-// Version: 2026.12.11-r4
+// Version: 2026.12.15-r1
+// 生成自 src/routekit.js.in；维护者请使用 scripts/sync-scripts.js。
 // 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；地区聚合（自动测速 + 手动节点，按订阅实际地区动态出现）。
 // 用法：订阅 -> 全局扩展脚本（Script）
 
 function main(config, profileName) {
+  if (!config || typeof config !== "object" || Array.isArray(config)) return {};
   const oldGroups = Array.isArray(config["proxy-groups"])
     ? config["proxy-groups"]
     : [];
@@ -26,33 +28,59 @@ function main(config, profileName) {
   // 分流不会因此中断（匹配不到的规则集返回 false 并继续匹配后续规则），但该条规则会失效。
 
   const RULESET_SIZE_LIMIT = 16 * 1024 * 1024;
-  const BYPASS_TYPES = ["direct", "pass", "compatible"];
-  const GROUP_EXCLUDE_TYPES = "Direct|Pass|Compatible";
+  const SPECIAL_TYPES = ["Direct", "Pass", "Compatible", "Reject", "RejectDrop", "PassRule", "Dns", "Rematch"];
+  const GROUP_EXCLUDE_TYPES = SPECIAL_TYPES.join("|");
+  const specialTypes = new Set(SPECIAL_TYPES.map((type) => type.toLowerCase()));
   const isProxyCandidate = (proxy) =>
-    proxy && !BYPASS_TYPES.includes(String(proxy.type || "").toLowerCase());
+    proxy && !specialTypes.has(String(proxy.type || "").toLowerCase().replace(/-/g, ""));
 
   // 订阅字段类型防御：listeners / tunnels / inline payload 正常是数组，畸形订阅可能写成对象。
   // 直接 for...of 会抛错，异常逃出 main() 后整份覆写会被客户端丢弃（CVR 回退原配置）。
   const asArray = (value) => (Array.isArray(value) ? value : []);
 
   // ---------- 诊断收集 ----------
-  // Clash Verge Rev 的 use_script 在脚本抛错时会把结果整体丢弃并回退到原配置，
-  // 且客户端日志只留下笼统的 "Script execution failed"（原始 err.toString() 被丢弃）。
-  // 因此任何异常都必须先落到 console，否则用户无从定位到底哪里出了问题。
-  // 注意：CVR 注入的 console 每个方法只接收一个参数，多余参数会被静默丢弃。
-  const issues = [];
-  const report = (message) => {
-    issues.push(message);
-    console.error(`[SKULL] ${message}`);
+  // 详情限量、截断长文本，为汇总留出一条；宿主日志失败不应取消本次覆写。
+  const DETAIL_LIMIT = 64;
+  const CATEGORY_LIMIT = 8;
+  const MESSAGE_LIMIT = 640; // UTF-16；即使全是中文，编码也低于 2 KiB。
+  const issueCounts = new Map();
+  let issueCount = 0;
+  let detailCount = 0;
+  let omittedCount = 0;
+  let logUnavailable = false;
+  const writeLog = (message) => {
+    if (logUnavailable) return;
+    try {
+      console.error(`[SKULL] ${message}`);
+    } catch (_) {
+      logUnavailable = true;
+    }
   };
-
-  // 提示性日志：只打到 console，不计入 issues（issues 只统计被降级处理的异常）。
   const note = (message) => {
-    console.error(`[SKULL] ${message}`);
+    if (detailCount >= DETAIL_LIMIT) {
+      omittedCount += 1;
+      return;
+    }
+    if (logUnavailable) return;
+    detailCount += 1;
+    if (message.length > MESSAGE_LIMIT) {
+      // 为省略号预留一个码元，截断处避开 UTF-16 代理对。
+      const end = MESSAGE_LIMIT - 1;
+      const last = message.charCodeAt(end - 1);
+      message = message.slice(0, last >= 0xD800 && last <= 0xDBFF ? end - 1 : end) + "…";
+    }
+    writeLog(message);
+  };
+  const report = (category, message) => {
+    issueCount += 1;
+    const count = (issueCounts.get(category) || 0) + 1;
+    issueCounts.set(category, count);
+    if (count <= CATEGORY_LIMIT) note(message);
+    else omittedCount += 1;
   };
 
-  // provider 节点的 url-test 依赖 provider 自身 health-check 数据。
-  // 仅补齐缺失项，不覆盖机场已有的 url / interval / timeout 等配置。
+  // provider 自身的探测设置和自动组的共用测速 URL 是两套任务。
+  // 保留有效设置，不把 provider 自测的 URL 传播到脚本生成的测速组。
   const ensureProviderHealthCheck = (provider) => {
     if (!provider || typeof provider !== "object" || Array.isArray(provider)) {
       return;
@@ -65,17 +93,17 @@ function main(config, profileName) {
         ? provider["health-check"]
         : {};
 
-    // 内核只有 health-check.enable 为 true 时才注册周期测速（见 provider/parse.go）。
-    // 机场显式写 false 通常是为了省流量，脚本不再强制打开，只补缺失项。
+    // 保留 provider 的开关。Mihomo 的测速组还可能注册不同 URL 的附加任务。
     const enable =
       typeof current.enable === "boolean" ? current.enable : true;
 
+    const url = typeof current.url === "string" && current.url.trim() ? current.url : TEST_URL;
     provider["health-check"] = {
       ...current,
       enable,
-      url: current.url || TEST_URL,
+      url,
       interval:
-        typeof current.interval === "number" && current.interval > 0
+        Number.isSafeInteger(current.interval) && current.interval > 0
           ? current.interval
           : INTERVAL,
       lazy:
@@ -85,16 +113,16 @@ function main(config, profileName) {
     };
 
     if (!enable) {
-      report(
+      report("健康检查",
         `provider 显式关闭了健康检查（health-check.enable=false），已保留原设置；` +
-          `若该 provider 的节点在自动测速组中始终无延迟数据，请检查此项`
+          `自动测速组仍可能按组 URL 探测这些节点`
       );
     }
 
     // 仅默认 generate_204 配套补 204；自定义 URL 保持原有状态码语义。
     if (current["expected-status"] == null) {
       delete provider["health-check"]["expected-status"];
-      if (provider["health-check"].url === TEST_URL) {
+      if (url === TEST_URL) {
         provider["health-check"]["expected-status"] = 204;
       }
     }
@@ -191,36 +219,17 @@ function main(config, profileName) {
   // 地区归属只看节点名第一个 ｜ / | 之前的部分：后面的中转标签（“🇯🇵日本01｜HK｜…”）
   // 不参与判定，中转地不再把节点抢到别的地区；开头没有已知地区标识
   // （含 🇧🇷 这类未收录国旗）的节点一律归「其他地区」。
-  const LEADING_BODY = Object.fromEntries(
-    REGION_KEYS.map((key) => [key, `^(?:[^｜|]*)(?:${REGION_PATTERN_BODY[key]})`])
-  );
-
-  const FILTER = Object.fromEntries(
-    REGION_KEYS.map((key) => [key, `(?i)(${LEADING_BODY[key]})`])
-  );
-
-  const REGION_EXCLUDE = Object.fromEntries(
-    REGION_KEYS.map((key, index) => {
-      const higherPriorityPatterns = REGION_KEYS
-        .slice(0, index)
-        .map((higherKey) => LEADING_BODY[higherKey]);
-
-      return [
-        key,
-        higherPriorityPatterns.length > 0
-          ? `(?i)(${PSEUDO_PATTERN_BODY}|${higherPriorityPatterns.join("|")})`
-          : EXCLUDE
-      ];
-    })
-  );
-
-  const MANUAL_REGION_TESTS = REGION_KEYS.map(
-    (key) => new RegExp(LEADING_BODY[key], "i")
-  );
-
-  const OTHER_EXCLUDE =
-    `(?i)(${PSEUDO_PATTERN_BODY}|${REGION_KEYS.map((key) => LEADING_BODY[key]).join("|")})`;
-
+  // 两端使用同一套 QuickJS 安全的地区表达式，不依赖 Object.fromEntries。
+  const leadingPatterns = REGION_KEYS.map((key) => `^(?:[^｜|]*)(?:${REGION_PATTERN_BODY[key]})`);
+  const FILTER = {};
+  const REGION_EXCLUDE = {};
+  REGION_KEYS.forEach((key, index) => {
+    FILTER[key] = `(?i)(${leadingPatterns[index]})`;
+    REGION_EXCLUDE[key] = index === 0 ? EXCLUDE
+      : `(?i)(${PSEUDO_PATTERN_BODY}|${leadingPatterns.slice(0, index).join("|")})`;
+  });
+  const MANUAL_REGION_TESTS = leadingPatterns.map((pattern) => new RegExp(pattern, "i"));
+  const OTHER_EXCLUDE = `(?i)(${PSEUDO_PATTERN_BODY}|${leadingPatterns.join("|")})`;
   const PSEUDO_NODE_RE = new RegExp(`(?:${PSEUDO_PATTERN_BODY})`, "i");
 
   // ---------- 2.1 地区可用性 ----------
@@ -279,11 +288,15 @@ function main(config, profileName) {
     return true;
   };
 
+  // 按最终名称复用裁剪 / 手动排序的分类；改名后的节点仍重新分类。
+  const regionRanks = new Map();
   const manualRegionRank = (name) => {
-    for (let i = 0; i < MANUAL_REGION_TESTS.length; i += 1) {
-      if (MANUAL_REGION_TESTS[i].test(name)) return i;
-    }
-    return MANUAL_REGION_TESTS.length;
+    const cached = regionRanks.get(name);
+    if (cached !== undefined) return cached;
+    const index = MANUAL_REGION_TESTS.findIndex((expression) => expression.test(name));
+    const rank = index < 0 ? MANUAL_REGION_TESTS.length : index;
+    regionRanks.set(name, rank);
+    return rank;
   };
 
   // 只有完整、可预测的 inline 清单可以证明某地区不存在。
@@ -397,21 +410,18 @@ function main(config, profileName) {
     proxies
   });
 
+  const SPEED_TEST = { url: TEST_URL, interval: INTERVAL, tolerance: 80, lazy: true, "expected-status": 204 };
   const regionAuto = (name, icon, filter, excludeFilter = EXCLUDE) => ({
     name,
     type: "url-test",
     icon,
-    // 底层地区测速组仅供地区聚合组调用，不在 Clash Verge Rev 主界面显示。
+    // 底层地区测速组仅供地区聚合组调用，不在主界面显示。
     hidden: true,
     "include-all": true,
     "exclude-type": GROUP_EXCLUDE_TYPES,
     filter,
     "exclude-filter": excludeFilter,
-    url: TEST_URL,
-    interval: INTERVAL,
-    tolerance: 80,
-    lazy: true,
-    "expected-status": 204,
+    ...SPEED_TEST,
     "empty-fallback": "REJECT"
   });
 
@@ -519,43 +529,18 @@ function main(config, profileName) {
     }
   }
 
-  // AI 不提供 DIRECT，也不引用任何可切换到 DIRECT 的上级组，避免间接直连。
+  // AI 和国外流量同样只提供代理选项，服务组另允许显式选 DIRECT。
   const CHINA_AI_INTERNATIONAL_GROUP = "国产 AI 国际版";
-  const AI_OPTIONS = [
-    "全球手动",
-    "自动选择",
-    ...REGION_GROUPS
-  ];
-  // AI 组首次默认选中「全球手动」，与 README 结构图一致；仍不提供 DIRECT。
-  const aiSelect = (name, icon) => ({
-    ...select(name, icon, AI_OPTIONS),
+  const GEMINI_GROUP = "Gemini / NotebookLM";
+  const PROXY_OPTIONS = ["全球手动", "自动选择", ...REGION_GROUPS];
+  const proxyOnlySelect = (name, icon) => ({
+    ...select(name, icon, PROXY_OPTIONS),
     "default-selected": "全球手动"
   });
-
-  // 普通国际服务允许用户显式选择 DIRECT。
-  const SERVICE_OPTIONS = [
-    "全球手动",
-    "自动选择",
-    ...REGION_GROUPS,
-    "DIRECT"
-  ];
-  // 服务组默认选中「全球手动」，与 README 结构图一致；DIRECT 默认组显式覆盖。
+  const SERVICE_OPTIONS = [...PROXY_OPTIONS, "DIRECT"];
   const serviceSelect = (name, icon, defaultSelected = "全球手动") => ({
     ...select(name, icon, SERVICE_OPTIONS),
     "default-selected": defaultSelected
-  });
-
-  // “国外流量”只负责一般国外流量，不提供 DIRECT。
-  const FOREIGN_OPTIONS = [
-    "全球手动",
-    "自动选择",
-    ...REGION_GROUPS
-  ];
-
-  // 「国外流量」首次默认选中「全球手动」，与 AI / 服务组保持一致；仍不提供 DIRECT。
-  const foreignSelect = (name, icon) => ({
-    ...select(name, icon, FOREIGN_OPTIONS),
-    "default-selected": "全球手动"
   });
 
   config["proxy-groups"] = [
@@ -585,15 +570,11 @@ function main(config, profileName) {
       "include-all": true,
       "exclude-type": GROUP_EXCLUDE_TYPES,
       "exclude-filter": EXCLUDE,
-      url: TEST_URL,
-      interval: INTERVAL,
-      tolerance: 80,
-      lazy: true,
-      "expected-status": 204,
+      ...SPEED_TEST,
       "empty-fallback": "REJECT"
     },
 
-    foreignSelect("国外流量", ICON.foreign),
+    proxyOnlySelect("国外流量", ICON.foreign),
 
     // 未被任何明确规则命中的流量默认交给“国外流量”，但保留 DIRECT 手动兜底。
     select("漏网之鱼", ICON.final, [
@@ -604,10 +585,10 @@ function main(config, profileName) {
     ]),
 
     // 2. AI：强制代理，无 DIRECT；首次默认「全球手动」
-    aiSelect("ChatGPT", ICON.chatgpt),
-    aiSelect("Claude", ICON.claude),
-    aiSelect("Gemini / NotebookLM", ICON.gemini),
-    aiSelect(CHINA_AI_INTERNATIONAL_GROUP, ICON.chinaAIInternational),
+    proxyOnlySelect("ChatGPT", ICON.chatgpt),
+    proxyOnlySelect("Claude", ICON.claude),
+    proxyOnlySelect(GEMINI_GROUP, ICON.gemini),
+    proxyOnlySelect(CHINA_AI_INTERNATIONAL_GROUP, ICON.chinaAIInternational),
 
     // 3. 常用国际服务
     serviceSelect("Google", ICON.google),
@@ -634,7 +615,18 @@ function main(config, profileName) {
     )
   ];
 
+  // 固定后缀同时保护业务路由和 DNS，无需规则缓存或下载。
+  const GEMINI_SUFFIXES = [
+    "notebooklm.google", "notebooklm.google.com", "aistudio.google.com",
+    "ai.google.dev", "generativelanguage.googleapis.com", "gemini.google.com", "gemini.google"
+  ];
+  const CRITICAL_PROXY_SUFFIXES = ["today.ai"];
+
   // ---------- 5. Rule Providers ----------
+  const inlineSuffixes = (domains) => ({
+    type: "inline", behavior: "domain", format: "text",
+    payload: domains.map((domain) => `+.${domain}`)
+  });
   const customRuleProviders = {
     // 无缓存且下载失败时保留必须直连的域名；规则文件仍由内核正常更新。
     SKULL_CustomDirect: customDomainProvider("direct.list", [
@@ -662,6 +654,8 @@ function main(config, profileName) {
     SKULL_OpenAI: domainProvider("openai.mrs", ["+.openai.com", "+.chatgpt.com"]),
     SKULL_Claude: domainProvider("anthropic.mrs", ["+.anthropic.com", "+.claude.ai"]),
     SKULL_Gemini: domainProvider("google-gemini.mrs"),
+    SKULL_GeminiLocal: inlineSuffixes(GEMINI_SUFFIXES),
+    SKULL_CoreProxy: inlineSuffixes(CRITICAL_PROXY_SUFFIXES),
 
     SKULL_Google: domainProvider("google.mrs"),
     SKULL_GitHub: domainProvider("github.mrs"),
@@ -707,21 +701,21 @@ function main(config, profileName) {
         "6.ident.me", "6.ipchaxun.net", "6.ipcheck.ing", "6.ipw.cn", "6.tnedi.me", "64.ipcheck.ing",
         "any.ident.me", "api-ipv4.ip.sb", "api-ipv6.ip.sb", "api.country.is", "api.ip.sb",
         "api.ipapi.is", "api.ipify.org", "api.ipquery.io", "api.myip.com", "api.seeip.org",
-        "api6.ipify.org", "api64.ipify.org",
-        "browserleaks.com", "browserleaks.io", "browserscan.net", "checkip.amazonaws.com",
-        "checkip.dyndns.org", "cip.cc", "cleanip.io", "dnsleak.com", "dnsleaktest.com",
-        "ds6.probe.whatismyipaddress.com", "get.geojs.io", "icanhazip.com", "ident.me",
-        "ifconfig.co", "ifconfig.es", "ifconfig.io", "ifconfig.me", "ip-api.com", "ip-lookup.net",
-        "ip.api.skk.moe", "ip.cn", "ip.me", "ip.net.coffee", "ip.ping0.cc", "ip.sb", "ip.skk.moe",
-        "ip.tool.chinaz.com", "ip123.in", "ip138.com", "ipapi.co", "ipchacha.cc", "ipchacha.cn", "ipcheck.ing",
-        "ipchicken.com", "ipcom.cc", "ipecho.net", "iphey.com", "ipinfo.app", "ipinfo.cv",
-        "ipinfo.io", "ipjiance.com", "iplark.com", "ipleak.net", "iplocation.io", "ipok.io",
-        "ippure.com", "ipsuper.com", "iptoushi.com", "ipure.dev", "ipv4.icanhazip.com",
-        "ipv4.ip.sb", "ipv4.ipleak.net", "ipv4.ping0.cc", "ipv4.seeip.org", "ipv4.wtfismyip.com",
-        "ipv6-test.com", "ipv6.icanhazip.com", "ipv6.ip.sb", "ipv6.ipleak.net", "ipv6.ping0.cc",
-        "ipv6.seeip.org", "ipv6.wtfismyip.com", "ipv6ajax.showmyip.com", "ipw.cn", "ipwho.is",
-        "ipx.ac", "m.ip138.com", "my.ip.cn", "my.ippure.com", "myexternalip.com", "myip.com",
-        "myip.ipip.net", "myip.la", "myip4.ipip.net", "ping0.cc", "pixelscan.net", "showmyip.com", "tnedi.me",
+        "api6.ipify.org", "api64.ipify.org", "browserleaks.com", "browserleaks.io",
+        "browserscan.net", "checkip.amazonaws.com", "checkip.dyndns.org", "cip.cc", "cleanip.io",
+        "dnsleak.com", "dnsleaktest.com", "ds6.probe.whatismyipaddress.com", "get.geojs.io",
+        "icanhazip.com", "ident.me", "ifconfig.co", "ifconfig.es", "ifconfig.io", "ifconfig.me",
+        "ip-api.com", "ip-lookup.net", "ip.api.skk.moe", "ip.cn", "ip.me", "ip.net.coffee",
+        "ip.ping0.cc", "ip.sb", "ip.skk.moe", "ip.tool.chinaz.com", "ip123.in", "ip138.com",
+        "ipapi.co", "ipchacha.cc", "ipchacha.cn", "ipcheck.ing", "ipchicken.com", "ipcom.cc",
+        "ipecho.net", "iphey.com", "ipinfo.app", "ipinfo.cv", "ipinfo.io", "ipjiance.com",
+        "iplark.com", "ipleak.net", "iplocation.io", "ipok.io", "ippure.com", "ipsuper.com",
+        "iptoushi.com", "ipure.dev", "ipv4.icanhazip.com", "ipv4.ip.sb", "ipv4.ipleak.net",
+        "ipv4.ping0.cc", "ipv4.seeip.org", "ipv4.wtfismyip.com", "ipv6-test.com",
+        "ipv6.icanhazip.com", "ipv6.ip.sb", "ipv6.ipleak.net", "ipv6.ping0.cc", "ipv6.seeip.org",
+        "ipv6.wtfismyip.com", "ipv6ajax.showmyip.com", "ipw.cn", "ipwho.is", "ipx.ac",
+        "m.ip138.com", "my.ip.cn", "my.ippure.com", "myexternalip.com", "myip.com", "myip.ipip.net",
+        "myip.la", "myip4.ipip.net", "ping0.cc", "pixelscan.net", "showmyip.com", "tnedi.me",
         "todetect.cn", "v4.ident.me", "v4.ipv6-test.com", "v4v6.ipv6-test.com", "v6.ident.me",
         "v6.ipv6-test.com", "whatismyip.akamai.com", "whatismyip.com", "whatismyipaddress.com",
         "whatismyv6.com", "whoer.net", "wtfismyip.com", "www.browserscan.net", "www.cip.cc",
@@ -741,21 +735,61 @@ function main(config, profileName) {
         "ap-southeast-1.maas.qwencloudapi.com", "api.coze.com", "api.minimax.io", "api.moonshot.ai",
         "api.z.ai", "api1.qoder.sh", "api2.qoder.sh", "api3.qoder.sh", "chat.qwen.ai", "chat.z.ai",
         "code.minimax.io", "codebuddy.ai", "coding-intl.dashscope.aliyuncs.com", "coze.com",
-        "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com", "docs.qoder.com", "docs.qwencloud.com",
-        "docs.trae.ai", "docs.z.ai", "eu-central-1.maas.qwencloudapi.com", "home.qwencloud.com",
-        "platform.kimi.ai", "platform.minimax.io", "platform.moonshot.ai", "qoder.com", "qwen.ai",
-        "solo.trae.ai", "token-plan.ap-southeast-1.maas.aliyuncs.com", "token-plan.maas.qwencloudapi.com",
-        "trae-api-sg.mchost.guru", "trae.ai", "us-east-1.maas.qwencloudapi.com", "work.trae.ai",
-        "workbuddy.ai", "www.codebuddy.ai", "www.coze.com", "www.qwencloud.com", "www.trae.ai",
-        "www.workbuddy.ai", "z.ai"
+        "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com", "docs.qoder.com",
+        "docs.qwencloud.com", "docs.trae.ai", "docs.z.ai", "eu-central-1.maas.qwencloudapi.com",
+        "home.qwencloud.com", "platform.kimi.ai", "platform.minimax.io", "platform.moonshot.ai",
+        "qoder.com", "qwen.ai", "solo.trae.ai", "token-plan.ap-southeast-1.maas.aliyuncs.com",
+        "token-plan.maas.qwencloudapi.com", "trae-api-sg.mchost.guru", "trae.ai",
+        "us-east-1.maas.qwencloudapi.com", "work.trae.ai", "workbuddy.ai", "www.codebuddy.ai",
+        "www.coze.com", "www.qwencloud.com", "www.trae.ai", "www.workbuddy.ai", "z.ai"
       ]
     }
   };
 
-  config["rule-providers"] = {
-    ...(config["rule-providers"] || {}),
-    ...customRuleProviders
+  // 保留订阅规则集原名：继承的子规则（包括嵌套逻辑）、嗅探配置等仍引用它们。
+  // 冲突时只转换本脚本的规则、DNS 引用及缓存路径，不解析或重排第三方规则。
+  const inheritedRuleProviders = config["rule-providers"] && typeof config["rule-providers"] === "object" &&
+    !Array.isArray(config["rule-providers"]) ? config["rule-providers"] : {};
+  const mergedRuleProviders = { ...inheritedRuleProviders };
+  const occupiedRuleNames = new Set([...Object.keys(inheritedRuleProviders), ...Object.keys(customRuleProviders)]);
+  const pathKey = (path) => {
+    const components = [];
+    const normalized = path.replace(/\\/g, "/").toLowerCase();
+    for (const component of normalized.split("/")) {
+      if (component === "" || component === ".") continue;
+      if (component === ".." && components.length > 0 && components[components.length - 1] !== "..") components.pop();
+      else components.push(component);
+    }
+    return (normalized.startsWith("/") ? "/" : "") + components.join("/");
   };
+  const inheritedPaths = Object.values(inheritedRuleProviders).map((provider) => provider && provider.path);
+  const occupiedRulePaths = new Set(inheritedPaths.filter((path) => typeof path === "string" && path).map(pathKey));
+  const ruleAliases = new Map();
+  const ruleName = (name) => ruleAliases.get(name) || name;
+  for (const [name, provider] of Object.entries(customRuleProviders)) {
+    let alias = name;
+    if (Object.prototype.hasOwnProperty.call(inheritedRuleProviders, name)) {
+      alias = `__SKULL_RULE__${name}`;
+      while (occupiedRuleNames.has(alias)) alias = `_${alias}`;
+      occupiedRuleNames.add(alias);
+      ruleAliases.set(name, alias);
+      report("规则集", `规则集「${name}」与订阅重名，脚本规则集改用「${alias}」`);
+    }
+    if (provider.path) {
+      const originalPath = provider.path;
+      const split = originalPath.lastIndexOf("/") + 1;
+      const directory = originalPath.slice(0, split);
+      let filename = originalPath.slice(split);
+      while (occupiedRulePaths.has(pathKey(provider.path))) {
+        filename = `_${filename}`;
+        provider.path = directory + filename;
+      }
+      if (provider.path !== originalPath) report("规则集", `规则集「${alias}」的缓存路径与订阅冲突，已改用「${provider.path}」`);
+      occupiedRulePaths.add(pathKey(provider.path));
+    }
+    mergedRuleProviders[alias] = provider;
+  }
+  config["rule-providers"] = mergedRuleProviders;
 
   // 仅保留节点、provider 等显式引用的旧组及其传递依赖。
   // 同名旧组使用稳定别名，避免覆盖脚本主组；辅助组隐藏，不加入 AI 选项。
@@ -788,7 +822,7 @@ function main(config, profileName) {
       if (groupNames.has(name) || name === "default") {
         const alias = uniqueAlias(`__SKULL_PROVIDER__${name}`);
         providerAliases.set(name, alias);
-        report(`代理提供者「${name}」与策略组或内核保留名冲突，已重命名为「${alias}」`);
+        report("重名", `代理提供者「${name}」与策略组或内核保留名冲突，已重命名为「${alias}」`);
       }
     }
     if (providerAliases.size > 0) {
@@ -801,13 +835,14 @@ function main(config, profileName) {
       }
       providers = config["proxy-providers"] = renamedProviders;
     }
+    const providerNameSet = new Set(providerNames);
     const nodeAliases = new Map();
     const seenNodes = new Set();
     const nodes = new Map();
     for (let proxy of originalProxies) {
       if (!proxy || typeof proxy.name !== "string") continue;
       if (seenNodes.has(proxy.name)) {
-        report(`订阅中存在重复节点名「${proxy.name}」，已跳过重复项`);
+        report("重名", `订阅中存在重复节点名「${proxy.name}」，已跳过重复项`);
         continue;
       }
       seenNodes.add(proxy.name);
@@ -816,7 +851,7 @@ function main(config, profileName) {
         const alias = uniqueAlias(`__SKULL_NODE__${originalName}`);
         nodeAliases.set(originalName, alias);
         proxy = { ...proxy, name: alias };
-        report(
+        report("重名",
           `节点名「${originalName}」与内置策略或脚本策略组重名，已重命名为「${alias}」`
         );
       }
@@ -836,15 +871,15 @@ function main(config, profileName) {
       if (!group || typeof group.name !== "string") continue;
       if (preAlias.has(group.name)) continue;
       if (old.has(group.name)) {
-        report(`原配置中存在重复策略组「${group.name}」，已跳过重复项`);
+        report("重名", `原配置中存在重复策略组「${group.name}」，已跳过重复项`);
         continue;
       }
       if (missingRegionNames.has(group.name)) {
-        report(`原配置策略组「${group.name}」属于已跳过的地区，未保留`);
+        report("地区依赖", `原配置策略组「${group.name}」属于已跳过的地区，未保留`);
         continue;
       }
       if (builtins.has(group.name)) {
-        report(`原配置策略组「${group.name}」与内置策略重名，已跳过`);
+        report("重名", `原配置策略组「${group.name}」与内置策略重名，已跳过`);
         continue;
       }
       if (nodes.has(group.name)) {
@@ -852,7 +887,7 @@ function main(config, profileName) {
         const alias = uniqueAlias(`__SKULL_OLD__${group.name}`);
         preAlias.set(group.name, alias);
         old.set(alias, { ...group, name: alias, hidden: true });
-        report(
+        report("重名",
           `原配置策略组「${group.name}」与订阅节点重名，已重命名为「${alias}」并作为隐藏组保留`
         );
         continue;
@@ -874,7 +909,7 @@ function main(config, profileName) {
       if (missingRegionNames.has(name)) {
         if (!droppedReported.has(name)) {
           droppedReported.add(name);
-          report(`原配置引用了当前订阅没有节点的地区组「${name}」，已改指「国外流量」`);
+          report("地区依赖", `原配置引用了当前订阅没有节点的地区组「${name}」，已改指「国外流量」`);
         }
         return "国外流量";
       }
@@ -894,18 +929,36 @@ function main(config, profileName) {
         if (Array.isArray(copy.use) && providerAliases.size > 0) {
           copy.use = copy.use.map((ref) => providerAliases.get(ref) || ref);
         }
-        if (copy.use !== undefined && (!Array.isArray(copy.use) ||
-            copy.use.some((ref) => typeof ref !== "string" || !providerNames.includes(ref)))) {
-          report(`策略组「${alias}」的 use 非法，已规范化并在空组时回落 REJECT`);
-          copy.use = asArray(copy.use).filter((ref) => typeof ref === "string" && providerNames.includes(ref));
+        const invalidUse = copy.use !== undefined && (!Array.isArray(copy.use) ||
+          copy.use.some((ref) => typeof ref !== "string" || !providerNameSet.has(ref)));
+        if (invalidUse) {
+          report("旧组成员", `策略组「${alias}」的 use 非法，已规范化并在空组时回落 REJECT`);
+          copy.use = asArray(copy.use).filter((ref) => typeof ref === "string" && providerNameSet.has(ref));
           if (!copy.use.length) delete copy.use;
-          if (!asArray(copy.proxies).length && !asArray(copy.use).length &&
-              !copy["include-all"] && !copy["include-all-proxies"] && (!copy["include-all-providers"] || providerCount === 0)) {
-            copy.proxies = ["REJECT"];
+        }
+        if (copy.proxies !== undefined) {
+          const refs = asArray(copy.proxies).filter((ref) => typeof ref === "string" && ref.trim());
+          if (!Array.isArray(copy.proxies) || refs.length !== copy.proxies.length) {
+            report("旧组成员", `策略组「${alias}」的 proxies 非法，已移除无效成员`);
+          }
+          copy.proxies = refs.map(resolve);
+        }
+        // empty-fallback 只允许内置出站 / 静态节点，不能指向代理组（含 GLOBAL）。
+        const fallback = copy["empty-fallback"];
+        if (fallback !== undefined && fallback !== "") {
+          const target = builtins.has(fallback) ? fallback : nodeAliases.get(fallback) || fallback;
+          if (target !== "GLOBAL" && (builtins.has(target) || nodes.has(target))) copy["empty-fallback"] = target;
+          else {
             copy["empty-fallback"] = "REJECT";
+            report("旧组成员", `策略组「${alias}」的 empty-fallback 不是有效的静态出站，已替换为 REJECT`);
           }
         }
-        if (Array.isArray(copy.proxies)) copy.proxies = copy.proxies.map(resolve);
+        if (!asArray(copy.proxies).length && !asArray(copy.use).length &&
+            !copy["include-all"] && !copy["include-all-proxies"] && (!copy["include-all-providers"] || providerCount === 0)) {
+          copy.proxies = ["REJECT"];
+          copy["empty-fallback"] = "REJECT";
+          if (!invalidUse) report("旧组成员", `策略组「${alias}」没有可用的成员来源，已回落 REJECT`);
+        }
         // default-selected 失效时由内核回退；只改写实际指向旧组的默认项。
         const defaultSelected = copy["default-selected"];
         if (preAlias.has(defaultSelected) || old.has(defaultSelected) || nodeAliases.has(defaultSelected) || missingRegionNames.has(defaultSelected)) {
@@ -917,7 +970,7 @@ function main(config, profileName) {
       if (nodes.has(name)) return name;
       // 显式引用查找内核的静态出站表；provider 成员通过 use 加入组。
       if (newNames.has(name)) return name;
-      report(`代理依赖不存在：${name}，已替换为 REJECT`);
+      report("缺失依赖", `代理依赖不存在：${name}，已替换为 REJECT`);
       return "REJECT";
     };
     const rewrite = (object, key) => {
@@ -932,11 +985,23 @@ function main(config, profileName) {
       rewrite(provider.override, "dialer-proxy");
       for (const proxy of asArray(provider.payload)) rewrite(proxy, "dialer-proxy");
     }
-    for (const [name, provider] of Object.entries(config["rule-providers"])) {
-      if (!Object.prototype.hasOwnProperty.call(customRuleProviders, name)) rewrite(provider, "proxy");
-    }
+    for (const provider of Object.values(inheritedRuleProviders)) rewrite(provider, "proxy");
     for (const listener of asArray(config.listeners)) rewrite(listener, "proxy");
-    for (const tunnel of asArray(config.tunnels)) rewrite(tunnel, "proxy");
+    if (Array.isArray(config.tunnels)) {
+      config.tunnels = config.tunnels.map((tunnel) => {
+        if (typeof tunnel === "string") {
+          // Mihomo / Concord: network,address,target[,proxy]，三段式无需改写。
+          const parts = tunnel.split(",").map((part) => part.trim());
+          if (parts.length !== 4 || !parts[3]) return tunnel;
+          const target = resolve(parts[3]);
+          if (target === parts[3]) return tunnel;
+          parts[3] = target;
+          return parts.join(",");
+        }
+        rewrite(tunnel, "proxy");
+        return tunnel;
+      });
+    }
     // 内核 RawNTP 里的字段名是 dialer-proxy，不存在 ntp.proxy。
     // 原写法 "proxy" 让这段检查从未生效，而真正需要保护的 dialer-proxy 也没被覆盖到。
     rewrite(config.ntp, "dialer-proxy");
@@ -944,7 +1009,7 @@ function main(config, profileName) {
     const inherited = config["sub-rules"];
     if (inherited != null) {
       if (typeof inherited !== "object" || Array.isArray(inherited)) {
-        report("原配置的 sub-rules 非映射，已移除畸形字段");
+        report("子规则", "原配置的 sub-rules 非映射，已移除畸形字段");
         delete config["sub-rules"];
       } else {
         // 字段位置与 Mihomo v1.19.33 ParseRulePayload 一致：逻辑/正则载荷可含逗号；
@@ -954,35 +1019,67 @@ function main(config, profileName) {
         ]);
         const trim = (value) => (value || "").replace(/^ +| +$/g, "");
         const subRules = Object.create(null);
+        const subEdges = new Map();
         for (const [name, rules] of Object.entries(inherited)) {
           if (!name) {
-            report("原配置的子规则名称为空，已跳过");
+            report("子规则", "原配置的子规则名称为空，已跳过");
             continue;
           }
           if (!Array.isArray(rules)) {
-            report(`子规则「${name}」不是数组，已回落 REJECT`);
+            report("子规则", `子规则「${name}」不是数组，已回落 REJECT`);
             subRules[name] = ["MATCH,REJECT"];
             continue;
           }
+          const edges = [];
+          subEdges.set(name, edges);
           subRules[name] = rules.map((line, index) => {
             const fields = typeof line === "string" ? line.split(",") : [];
             const type = trim(fields[0]).toUpperCase();
             const position = type === "MATCH" ? 1 : trailingTarget.has(type) ? fields.length - 1 : 2;
             const target = trim(fields[position]);
             if (!type || !target || (type !== "MATCH" && fields.length < 3)) {
-              report(`子规则「${name}」第 ${index + 1} 条缺少规则类型或目标，已回落 REJECT`);
+              report("子规则", `子规则「${name}」第 ${index + 1} 条缺少规则类型或目标，已回落 REJECT`);
               return "MATCH,REJECT";
             }
             if (type === "SUB-RULE") {
-              if (Object.prototype.hasOwnProperty.call(inherited, target)) return line;
-              report(`子规则「${name}」第 ${index + 1} 条引用不存在的子规则「${target}」，已改为同条件 REJECT`);
-              return `AND,(${fields.slice(1, position).map(trim).join(",")}),REJECT`;
+              const rejectRule = `AND,(${fields.slice(1, position).map(trim).join(",")}),REJECT`;
+              if (Object.prototype.hasOwnProperty.call(inherited, target)) {
+                edges.push({ target, index, rejectRule });
+                return line;
+              }
+              report("子规则", `子规则「${name}」第 ${index + 1} 条引用不存在的子规则「${target}」，已改为同条件 REJECT`);
+              return rejectRule;
             }
             const resolved = resolve(target);
             if (resolved === target) return line;
             fields[position] = resolved;
             return fields.join(",");
           });
+        }
+        // 子规则边单独判环；仅替换回边，保留同条件拒绝及其余规则顺序。
+        const active = new Set();
+        const done = new Set();
+        for (const name of Object.keys(subRules)) {
+          if (done.has(name)) continue;
+          const stack = [{ name, edges: subEdges.get(name) || [], next: 0 }];
+          active.add(name);
+          while (stack.length > 0) {
+            const frame = stack[stack.length - 1];
+            if (frame.next === frame.edges.length) {
+              stack.pop();
+              active.delete(frame.name);
+              done.add(frame.name);
+              continue;
+            }
+            const { target, index, rejectRule } = frame.edges[frame.next++];
+            if (active.has(target)) {
+              report("子规则", `子规则「${frame.name}」第 ${index + 1} 条引用「${target}」形成循环，已改为同条件 REJECT`);
+              subRules[frame.name][index] = rejectRule;
+            } else if (!done.has(target)) {
+              active.add(target);
+              stack.push({ name: target, edges: subEdges.get(target) || [], next: 0 });
+            }
+          }
         }
         config["sub-rules"] = subRules;
       }
@@ -1000,7 +1097,7 @@ function main(config, profileName) {
       group.proxies = asArray(group.proxies).map((ref) => {
         if (!groups.has(ref)) return ref;
         if (visitingGroups.has(ref)) {
-          report(`策略组「${group.name}」存在纯组循环，已将引用「${ref}」替换为 REJECT`);
+          report("组循环", `策略组「${group.name}」存在纯组循环，已将引用「${ref}」替换为 REJECT`);
           return "REJECT";
         }
         checkGroup(groups.get(ref));
@@ -1091,7 +1188,7 @@ function main(config, profileName) {
     for (const [id, { proxy, owner }] of dialerNodes) {
       const target = graphTarget(owner);
       if (target && reaches(target, id)) {
-        report(`节点「${proxy.name}」经「${target}」形成循环，已将 dialer-proxy 替换为 REJECT`);
+        report("拨号循环", `节点「${proxy.name}」经「${target}」形成循环，已将 dialer-proxy 替换为 REJECT`);
         owner["dialer-proxy"] = "REJECT";
       }
     }
@@ -1099,13 +1196,6 @@ function main(config, profileName) {
   preserveDependencies();
 
   // ---------- 6. 分流规则 ----------
-  const GEMINI_GROUP = "Gemini / NotebookLM";
-  const GEMINI_SUFFIXES = [
-    "notebooklm.google", "notebooklm.google.com", "aistudio.google.com",
-    "ai.google.dev", "generativelanguage.googleapis.com"
-  ];
-  // 已明确要求代理的核心例外不依赖 HTTP provider，规则与 DNS 共用后缀清单。
-  const CRITICAL_PROXY_SUFFIXES = ["today.ai"];
   // 内核会跳过不支持 UDP 的出站，紧随其后的同条件规则负责拒绝。
   const requireProxy = (condition, group) => [`${condition},${group}`, `${condition},REJECT`];
   // 优先级：LAN → 进程 → AI / 核心代理 → IP 检测 → 自定义直连/代理补丁 → 服务 → 中国域名 → 国外域名 → IP → MATCH
@@ -1188,6 +1278,15 @@ function main(config, profileName) {
     "MATCH,REJECT"
   ];
 
+  if (ruleAliases.size > 0) {
+    config.rules = config.rules.map((rule) => {
+      const prefix = "RULE-SET,";
+      if (!rule.startsWith(prefix)) return rule;
+      const end = rule.indexOf(",", prefix.length);
+      return prefix + ruleName(rule.slice(prefix.length, end)) + rule.slice(end);
+    });
+  }
+
   // ---------- 7. DNS ----------
   // DNS 关键行为由脚本明确控制：国内公网域名使用国内 DoH 直连，LAN/私有域名使用系统 DNS，
   // 其余域名使用境外 DoH；AI 域名的 DNS 查询跟随各自 AI 策略组出口。
@@ -1195,7 +1294,7 @@ function main(config, profileName) {
   // 只继承 blacklist 模式的 fake-ip-filter，不继承 fallback / fallback-filter /
   // proxy-server-nameserver-policy / nameserver 等会额外改变查询路径的字段，
   // 避免机场 DNS 配置绕过脚本的分流与隐私策略。
-  // Clash Verge Rev 客户端若启用了自身的 DNS 覆写，仍可能在脚本执行后覆盖同名键。
+  // 客户端 DNS 覆写仍可能在脚本执行之后覆盖同名键。
   const oldDns =
     config.dns && typeof config.dns === "object" && !Array.isArray(config.dns)
       ? config.dns
@@ -1206,7 +1305,7 @@ function main(config, profileName) {
     ? oldDns["fake-ip-filter"]
     : [];
   if (!compatibleFilter && Array.isArray(oldDns["fake-ip-filter"]) && oldDns["fake-ip-filter"].length > 0) {
-    report(`原 DNS fake-ip-filter 使用「${oldFilterMode}」模式，与脚本 blacklist 不兼容；已使用脚本基础排除项`);
+    report("DNS 继承", `原 DNS fake-ip-filter 使用「${oldFilterMode}」模式，与脚本 blacklist 不兼容；已使用脚本基础排除项`);
   }
 
   const DOMESTIC_DNS = [
@@ -1219,10 +1318,7 @@ function main(config, profileName) {
     `https://8.8.8.8/dns-query#${group}`
   ];
 
-  const geminiDns = {};
-  for (const domain of GEMINI_SUFFIXES) geminiDns[`+.${domain}`] = proxyDns(GEMINI_GROUP);
-  const criticalProxyDns = {};
-  for (const domain of CRITICAL_PROXY_SUFFIXES) criticalProxyDns[`+.${domain}`] = proxyDns("国外流量");
+  const dnsRuleSet = (name, prefix = "rule-set") => `${prefix}:${ruleName(name)}`;
 
   config.dns = {
     enable: true,
@@ -1236,7 +1332,7 @@ function main(config, profileName) {
 
     "fake-ip-filter": [
       ...new Set([
-        "rule-set:SKULL_FakeIPFilter",
+        dnsRuleSet("SKULL_FakeIPFilter"),
         ...inheritedFilter,
         "*.lan",
         "*.local",
@@ -1258,30 +1354,30 @@ function main(config, profileName) {
     ],
 
     // 默认 / 境外域名：使用境外 DoH，并明确从“国外流量”出口发送，避免本地 DNS 暴露查询。
-    nameserver: [
-      "https://1.1.1.1/dns-query#国外流量",
-      "https://8.8.8.8/dns-query#国外流量"
-    ],
+    nameserver: proxyDns("国外流量"),
 
     // AI 域名的 DNS 与业务流量使用相同策略组，减少 DNS 出口与业务出口不一致。
     // LAN/私有域名交给系统 DNS，避免 NAS、路由器、校园网内部域名被送往公网 DNS。
     // 国内公网域名仍使用国内 DoH，以保持 CDN / GeoDNS 结果。
+    // CVR 2.6.0 通过 serde_json 的映射重排键。Mihomo 对 rule-set: 前缀不区分大小写，
+    // 用按字典序递增的前缀保持各层顺序，规则集名（包括冲突别名）仍区分大小写。
+    // 固定域名也用本地规则集，避免裸域名键被宿主提到 LAN 之前。
     "nameserver-policy": {
-      "rule-set:SKULL_Lan": [...LAN_DNS],
-      ...geminiDns,
-      "rule-set:SKULL_OpenAI": proxyDns("ChatGPT"),
-      "rule-set:SKULL_Claude": proxyDns("Claude"),
-      "rule-set:SKULL_Gemini": proxyDns(GEMINI_GROUP),
-      "rule-set:SKULL_ChinaAIInternational": proxyDns(CHINA_AI_INTERNATIONAL_GROUP),
-      ...criticalProxyDns,
-      "rule-set:SKULL_IPCheck": proxyDns("全球手动"),
-      "rule-set:SKULL_CustomDirect": [...DOMESTIC_DNS],
-      "rule-set:SKULL_CustomProxy": proxyDns("国外流量"),
-      "rule-set:SKULL_China": [...DOMESTIC_DNS],
-      "rule-set:SKULL_AppleCN": [...DOMESTIC_DNS],
-      "rule-set:SKULL_MicrosoftCN": [...DOMESTIC_DNS],
-      "rule-set:SKULL_GamesCN": [...DOMESTIC_DNS],
-      "rule-set:SKULL_GamesDownloadCN": [...DOMESTIC_DNS]
+      [dnsRuleSet("SKULL_Lan", "RULE-SET")]: [...LAN_DNS],
+      [dnsRuleSet("SKULL_GeminiLocal", "RULE-SEt")]: proxyDns(GEMINI_GROUP),
+      [dnsRuleSet("SKULL_OpenAI", "RULE-SeT")]: proxyDns("ChatGPT"),
+      [dnsRuleSet("SKULL_Claude", "RULE-Set")]: proxyDns("Claude"),
+      [dnsRuleSet("SKULL_Gemini", "RULE-sET")]: proxyDns(GEMINI_GROUP),
+      [dnsRuleSet("SKULL_ChinaAIInternational", "RULE-sEt")]: proxyDns(CHINA_AI_INTERNATIONAL_GROUP),
+      [dnsRuleSet("SKULL_CoreProxy", "RULE-seT")]: proxyDns("国外流量"),
+      [dnsRuleSet("SKULL_IPCheck", "RULE-set")]: proxyDns("全球手动"),
+      [dnsRuleSet("SKULL_CustomDirect", "RULe-SET")]: [...DOMESTIC_DNS],
+      [dnsRuleSet("SKULL_CustomProxy", "RULe-SEt")]: proxyDns("国外流量"),
+      [dnsRuleSet("SKULL_China")]: [...DOMESTIC_DNS],
+      [dnsRuleSet("SKULL_AppleCN")]: [...DOMESTIC_DNS],
+      [dnsRuleSet("SKULL_MicrosoftCN")]: [...DOMESTIC_DNS],
+      [dnsRuleSet("SKULL_GamesCN")]: [...DOMESTIC_DNS],
+      [dnsRuleSet("SKULL_GamesDownloadCN")]: [...DOMESTIC_DNS]
     },
 
     // 已判定为 DIRECT 的域名默认回落到国内 DoH，避免手选直连后仍依赖境外 DNS。
@@ -1342,10 +1438,11 @@ function main(config, profileName) {
     "store-fake-ip": true
   };
 
-  if (issues.length > 0) {
-    console.error(
-      `[SKULL] 本次共 ${issues.length} 处异常已按降级策略处理，逐条原因见上方日志`
-    );
+  if (issueCount > 0) {
+    const detail = omittedCount
+      ? `已省略 ${omittedCount} 条日志；分类：${[...issueCounts].map(([category, count]) => `${category} ${count}`).join("、")}`
+      : "逐条原因见上方日志";
+    writeLog(`本次共 ${issueCount} 处异常已按降级策略处理，${detail}`);
   }
 
   return config;

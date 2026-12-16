@@ -97,7 +97,7 @@ async function sendHttpConnect(port, host, dstPort, check) {
 
 async function routingRuntime(script, directory, origin, setDirectAvailable, tools) {
   const {binary, fullConfig, reservePort, request, eventually, stop} = tools;
-  const output = execute(script, {proxies: [node('NoUDP', {udp: false}), {name: 'RouteMarker', type: 'reject'}]});
+  const output = execute(script, {proxies: [node('NoUDP', {server: '127.0.0.1', port: 1, udp: false})]});
   const out = fullConfig(output, directory, origin);
   const controller = await reservePort();
   const inbound = await reservePort();
@@ -110,6 +110,8 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
   const traceHost = 'trace.flclash.example';
   const traceQuery = 'inner-probe.example';
   const checkInnerTrace = script === SCRIPTS[1];
+  const overlap = 'shared-ai.example';
+  const localGemini = 'local.ai.google.dev';
   out['rule-providers'].SKULL_IPCheck?.payload.push(ipCheck, ipCheckDns);
   const otherHost = 'probe.' + ipCheck;
   const otherDns = 'probe.' + ipCheckDns;
@@ -120,18 +122,25 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
   const cnAIDns = 'dns.ai-cn.example';
   out['rule-providers'].SKULL_ChinaAIInternational?.payload.push(aiHost, aiDns);
   const sets = {
-    SKULL_Google: ['probe.ai.google.dev'], SKULL_Microsoft: ['xboxlive.com'], SKULL_Xbox: ['xboxlive.com'],
+    SKULL_Google: ['probe.ai.google.dev', '+.gemini.google.com', '+.gemini.google'],
+    SKULL_Microsoft: ['xboxlive.com'], SKULL_Xbox: ['xboxlive.com'],
     SKULL_China: ['+.today.ai', '+.larksuite.com', 'dns.probe.ai.google.dev', ipCheck, ipCheckDns,
-      otherHost, otherDns, aiHost, aiDns, cnAI, cnAIDns],
+      otherHost, otherDns, aiHost, aiDns, cnAI, cnAIDns, 'chat.qwen.ai', 'ip.cn', 'myip.ipip.net',
+      '+.gemini.google.com', '+.gemini.google', overlap, localGemini],
     SKULL_Foreign: ['overseas.example']
   };
   if (checkInnerTrace) sets.SKULL_Foreign.push(traceHost);
   for (const [name, domains] of Object.entries(sets)) fs.writeFileSync(out['rule-providers'][name].path, domains.join('\n') + '\n');
   fs.writeFileSync(out['rule-providers'].SKULL_ChinaIP.path, '127.0.0.2/32\n');
-  for (const name of ['SKULL_Lan', 'SKULL_CustomDirect', 'SKULL_CustomProxy', 'SKULL_OpenAI', 'SKULL_Claude']) {
+  for (const name of ['SKULL_Lan', 'SKULL_CustomDirect', 'SKULL_CustomProxy', 'SKULL_OpenAI', 'SKULL_Claude', 'SKULL_Gemini']) {
     out['rule-providers'][name] = {...output['rule-providers'][name],
       url: origin + '/' + name, path: path.join(directory, name + '.cache'), proxy: 'DIRECT'};
   }
+  out['rule-providers'].SKULL_Lan.payload = [...output['rule-providers'].SKULL_Lan.payload, localGemini];
+  for (const name of ['SKULL_OpenAI', 'SKULL_Claude']) {
+    out['rule-providers'][name].payload = [...output['rule-providers'][name].payload, overlap];
+  }
+  out.proxies.push({name: 'RouteMarker', type: 'reject'});
   const probes = [
     ['today.ai', /DomainSuffix\(today\.ai\) using REJECT/],
     ['larksuite.com', /RuleSet\(SKULL_CustomProxy\) using REJECT/],
@@ -139,6 +148,8 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     ['claude.ai', /RuleSet\(SKULL_Claude\) using REJECT/],
     ['overseas.example', /RuleSet\(SKULL_Foreign\) using REJECT/],
     ['probe.ai.google.dev', /DomainSuffix\(ai\.google\.dev\) using .*RouteMarker/],
+    ['gemini.google.com', /DomainSuffix\(gemini\.google\.com\) using .*RouteMarker/],
+    ['gemini.google', /DomainSuffix\(gemini\.google\) using .*RouteMarker/],
     ['xboxlive.com', /RuleSet\(SKULL_Xbox\) using 游戏平台\[DIRECT\]/],
     ['wise.com', /RuleSet\(SKULL_CustomDirect\) using DIRECT/],
     ['16688.store', /RuleSet\(SKULL_CustomDirect\) using DIRECT/],
@@ -156,7 +167,7 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     out.rules = out.rules.map(rule => rule.startsWith(FLCLASH_TRACE + ',')
       ? rule.replace('www.cloudflare.com', traceHost) : rule);
     out.hosts[traceHost] = '127.0.0.1';
-    // The include-all automatic group picks up this marker without a member list.
+    // Attach it explicitly below; production excludes reject adapters from node candidates.
     out.proxies.push({name: 'ForeignRouteMarker', type: 'reject'});
   }
   const sockets = [];
@@ -166,10 +177,16 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
   try {
     const sink = await bindUDP(sockets);
     const dstPort = sink.address().port;
-    const [domestic, foreign, gemini, lan, manual, aiInternational] = await Promise.all([2, 3, 4, 5, 6, 7].map(n => dnsResponder(n, sockets)));
-    // Preserve policy order and differentiate its targets. All DNS transports stay on loopback.
+    const [domestic, foreign, gemini, lan, manual, aiInternational, chatgpt, claude] =
+      await Promise.all([2, 3, 4, 5, 6, 7, 8, 9].map(n => dnsResponder(n, sockets)));
+    // CVR 2.6.0 sorts string keys on the way to the core. FlClash does not.
+    if (!checkInnerTrace) {
+      out.dns['nameserver-policy'] = Object.fromEntries(Object.entries(out.dns['nameserver-policy'])
+        .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+    }
+    // Keep each policy key intact and give different outlets different loopback responses.
     const dnsByGroup = new Map([['DIRECT', domestic], ['Gemini / NotebookLM', gemini],
-      ['全球手动', manual], [aiGroup, aiInternational]]);
+      ['全球手动', manual], [aiGroup, aiInternational], ['ChatGPT', chatgpt], ['Claude', claude]]);
     const loopbackDns = urls => [urls[0] === 'system' ? lan : dnsByGroup.get(urls[0].split('#')[1]) ?? foreign];
     for (const [key, upstreams] of Object.entries(out.dns['nameserver-policy'])) {
       out.dns['nameserver-policy'][key] = loopbackDns(upstreams);
@@ -181,6 +198,12 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     for (const group of out['proxy-groups']) {
       group.type = 'select';
       for (const key of ['url', 'interval', 'tolerance', 'timeout', 'lazy']) delete group[key];
+      if (group.name === '全球手动' || group.name === '自动选择') {
+        delete group['exclude-type'];
+        delete group['include-all'];
+        group.proxies = ['NoUDP', 'RouteMarker'];
+        if (group.name === '自动选择' && checkInnerTrace) group.proxies.push('ForeignRouteMarker');
+      }
       if (group.name === 'Gemini / NotebookLM') {
         group.proxies = ['RouteMarker'];
         group['default-selected'] = 'RouteMarker';
@@ -204,11 +227,14 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
       assert.match(log, /initial rule provider SKULL_CustomProxy error/i);
       assert.match(log, /initial rule provider SKULL_OpenAI error/i);
       assert.match(log, /initial rule provider SKULL_Claude error/i);
+      assert.match(log, /initial rule provider SKULL_Gemini error/i);
     });
     const resolver = new Resolver({timeout: 500, tries: 1});
     resolver.setServers(['127.0.0.1:' + dnsPort]);
     for (const [host, result] of [['dns.probe.ai.google.dev', 4], ['dns.today.ai', 3], ['dns.larksuite.com', 3],
-      ['dns.wise.com', 2], ['dns.router.lan', 5], [ipCheckDns, 6], [otherDns, 2], [aiDns, 7], [cnAIDns, 2]]) {
+      ['dns.wise.com', 2], ['dns.router.lan', 5], [ipCheckDns, 6], [otherDns, 2], [aiDns, 7], [cnAIDns, 2],
+      ['chat.qwen.ai', 7], ['ip.cn', 6], ['myip.ipip.net', 6], ['dns.gemini.google.com', 4], ['dns.gemini.google', 4],
+      [localGemini, 5], [overlap, 8]]) {
       await eventually('DNS ' + host, child, () => log, async () => {
         assert.deepEqual(await resolver.resolve4(host), ['127.0.0.' + result]);
       });
@@ -266,4 +292,52 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
   }
 }
 
-module.exports = {routingRuntime};
+async function fakeIpRuntime(script, directory, origin, tools) {
+  const {binary, fullConfig, reservePort, eventually, stop} = tools;
+  const output = execute(script, {proxies: [node('日本01')], dns: {'fake-ip-filter': ['+.airport.example']}});
+  const out = fullConfig(output, directory, origin);
+  const dnsPort = await reservePort();
+  fs.writeFileSync(out['rule-providers'].SKULL_FakeIPFilter.path, 'provider-bypass.example\n');
+  const sockets = [];
+  let child;
+  let closed;
+  let log = '';
+  try {
+    const upstream = await dnsResponder(12, sockets);
+    for (const key of Object.keys(out.dns['nameserver-policy'])) out.dns['nameserver-policy'][key] = [upstream];
+    assert.equal(out.dns['enhanced-mode'], 'fake-ip');
+    assert.equal(out.dns['fake-ip-filter-mode'], 'blacklist');
+    Object.assign(out.dns, {listen: '127.0.0.1:' + dnsPort, 'respect-rules': false,
+      nameserver: [upstream], 'default-nameserver': [upstream], 'direct-nameserver': [upstream],
+      'proxy-server-nameserver': [upstream]});
+    // DNS only: do not initiate a health check or send any proxy traffic.
+    for (const group of out['proxy-groups']) {
+      group.type = 'select';
+      for (const key of ['url', 'interval', 'tolerance', 'timeout', 'lazy']) delete group[key];
+    }
+    const configPath = path.join(directory, 'fake-ip.json');
+    fs.writeFileSync(configPath, JSON.stringify(out, null, 2));
+    child = spawn(binary, ['-d', directory, '-f', configPath], {stdio: ['ignore', 'pipe', 'pipe']});
+    child.stdout.on('data', data => { log += data; });
+    child.stderr.on('data', data => { log += data; });
+    closed = once(child, 'close');
+    const resolver = new Resolver({timeout: 500, tries: 1});
+    resolver.setServers(['127.0.0.1:' + dnsPort]);
+    for (const [host, expected] of [['fresh.example', /^198\.18\./],
+      ['gateway.lan', '127.0.0.12'], ['node.airport.example', '127.0.0.12'],
+      ['provider-bypass.example', '127.0.0.12'], ['not-provider-bypass.example', /^198\.18\./]]) {
+      await eventually('Fake-IP ' + host, child, () => log, async () => {
+        const addresses = await resolver.resolve4(host);
+        assert.equal(addresses.length, 1);
+        if (expected instanceof RegExp) assert.match(addresses[0], expected);
+        else assert.equal(addresses[0], expected);
+      });
+    }
+  } finally {
+    if (child) await stop(child, closed);
+    for (const socket of sockets) socket.close();
+    fs.writeFileSync(path.join(directory, 'fake-ip.log'), log);
+  }
+}
+
+module.exports = {routingRuntime, fakeIpRuntime};

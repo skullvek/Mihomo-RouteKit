@@ -9,6 +9,7 @@ const {performance} = require('node:perf_hooks');
 const {ROOT, SCRIPTS} = require('./helpers');
 const {node} = require('./repair-cases');
 const {cases: engineCases} = require('./engine-cases');
+const {expectedCompat, expectedDiagnostics} = require('./compat-delta');
 
 assert.ok(process.env.CI, 'Dialer graph performance audit runs in cloud CI only');
 const BASELINE = '16fd53a04868df9c35facd87f8074195dc1da664';
@@ -104,12 +105,13 @@ function prepare(file, source, measureWork = false) {
     return {mainMs, roundtripMs, output, diagnostics: diagnostics.slice(), work: measureWork ? {...context.__dialerWork} : undefined};
   };
 }
-function equalOutput(before, after, name) {
-  if (after.output !== before.output) {
-    assert.deepEqual(JSON.parse(after.output), JSON.parse(before.output), name + ': configuration');
+function equalOutput(file, before, after, name) {
+  const expected = expectedCompat(JSON.parse(before.output), file);
+  if (after.output !== JSON.stringify(expected)) {
+    assert.deepEqual(JSON.parse(after.output), expected, name + ': configuration');
     assert.fail(name + ': serialized key order');
   }
-  assert.deepEqual(after.diagnostics, before.diagnostics, name + ': ordered diagnostics');
+  assert.deepEqual(after.diagnostics, expectedDiagnostics(before.diagnostics), name + ': ordered diagnostics');
 }
 function overBudget(work, budget) {
   return Object.keys(budget).some(metric => work[metric] > budget[metric]);
@@ -131,7 +133,7 @@ for (const [file, {before, after}] of sources) {
   for (const item of workCases) {
     const oldResult = oldRun(item.input);
     const newResult = newRun(item.input);
-    equalOutput(oldResult, newResult, `${file} ${item.label}`);
+    equalOutput(file, oldResult, newResult, `${file} ${item.label}`);
     assert.ok(overBudget(oldResult.work, item.budget), `${file} ${item.label}: baseline must exceed the budget`);
     const row = {file, label: item.label, before: oldResult.work, after: newResult.work, budget: item.budget};
     console.log('DIALER_WORK ' + JSON.stringify(row));
@@ -144,12 +146,12 @@ assert.deepEqual(failures, [], 'Candidate exceeds deterministic dialer graph wor
 for (const [file, {before, after}] of sources) {
   const cases = [...engineCases.filter(item => item.script === file), ...edgeCases, ...workloads.filter(item => !item.large)];
   for (const {label, input} of cases) {
-    equalOutput(prepare(file, before)(input), prepare(file, after)(input), `${file} fresh ${label}`);
+    equalOutput(file, prepare(file, before)(input), prepare(file, after)(input), `${file} fresh ${label}`);
     evidence.checks += 1;
   }
   const runners = {before: prepare(file, before), after: prepare(file, after)};
   for (const {label, input} of cases.slice().reverse()) {
-    equalOutput(runners.before(input), runners.after(input), `${file} reused ${label}`);
+    equalOutput(file, runners.before(input), runners.after(input), `${file} reused ${label}`);
     evidence.checks += 1;
   }
   for (const {label, input, large} of workloads) {
@@ -164,7 +166,7 @@ for (const [file, {before, after}] of sources) {
         for (const metric of Object.keys(times[key])) times[key][metric].push(results[key][metric]);
       }
       if (i === 0) {
-        equalOutput(results.before, results.after, `${file} benchmark ${label}`);
+        equalOutput(file, results.before, results.after, `${file} benchmark ${label}`);
         evidence.checks += 1;
       }
     }
