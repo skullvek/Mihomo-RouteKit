@@ -16,7 +16,20 @@ const generatedGroups = new Set([
   '美国聚合', '美国自动', '欧洲聚合', '欧洲自动', '其他地区', '其他自动'
 ]);
 
+// Reviewed behavior delta: 套餐信息 is now filtered as a pseudo node in all groups.
+const LEGACY_PSEUDO = '套餐(?:到期|剩余|[:：])';
+const CURRENT_PSEUDO = '套餐(?:到期|剩余|信息|[:：])';
+function alignPseudoPattern(output) {
+  for (const group of output['proxy-groups'] || []) {
+    if (typeof group['exclude-filter'] === 'string') {
+      group['exclude-filter'] = group['exclude-filter'].split(LEGACY_PSEUDO).join(CURRENT_PSEUDO);
+    }
+  }
+  return output;
+}
 function expectedCompat(output, file) {
+  if (!output || typeof output !== 'object') return output;
+  alignPseudoPattern(output);
   if (!output.rules?.includes('RULE-SET,SKULL_CustomProxy,国外流量')) return output;
   const index = output.rules.indexOf('RULE-SET,SKULL_OpenAI,ChatGPT');
   assert.equal(output.rules[index - 1], 'DOMAIN-SUFFIX,generativelanguage.googleapis.com,REJECT');
