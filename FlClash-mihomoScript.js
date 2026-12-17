@@ -1,5 +1,5 @@
 // FlClash 扩展脚本（Android / Windows / macOS / Linux）
-// Version: 2026.12.16-r1
+// Version: 2026.12.17-r1
 // 生成自 src/routekit.js.in；维护者请使用 scripts/sync-scripts.js。
 // 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；地区聚合（自动测速 + 手动节点，按订阅实际地区动态出现）。
 // 用法：新建脚本并粘贴全文；当前订阅 -> 扩展/覆写 -> 脚本，选中本脚本。
@@ -736,16 +736,19 @@ function main(config) {
       format: "text",
       payload: [
         "account.minimax.io", "agent.minimax.io", "ap-northeast-1.maas.qwencloudapi.com",
-        "ap-southeast-1.maas.qwencloudapi.com", "api.coze.com", "api.minimax.io", "api.moonshot.ai",
-        "api.z.ai", "api1.qoder.sh", "api2.qoder.sh", "api3.qoder.sh", "chat.qwen.ai", "chat.z.ai",
-        "code.minimax.io", "codebuddy.ai", "coding-intl.dashscope.aliyuncs.com", "coze.com",
-        "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com", "docs.qoder.com",
-        "docs.qwencloud.com", "docs.trae.ai", "docs.z.ai", "eu-central-1.maas.qwencloudapi.com",
-        "home.qwencloud.com", "platform.kimi.ai", "platform.minimax.io", "platform.moonshot.ai",
-        "qoder.com", "qwen.ai", "solo.trae.ai", "token-plan.ap-southeast-1.maas.aliyuncs.com",
+        "ap-southeast-1.maas.qwencloudapi.com", "api-us.minimax.io", "api-uw.minimax.io",
+        "api.coze.com", "api.minimax.io", "api.moonshot.ai", "api.z.ai", "api1.qoder.sh",
+        "api2.qoder.sh", "api3.qoder.sh", "chat.qwen.ai", "chat.z.ai", "code.minimax.io",
+        "codebuddy.ai", "coding-intl.dashscope.aliyuncs.com", "coze.com",
+        "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com", "design.minimax.io",
+        "docs.qoder.com", "docs.qwencloud.com", "docs.trae.ai", "docs.z.ai",
+        "eu-central-1.maas.qwencloudapi.com", "home.qwencloud.com", "minimax.io",
+        "platform.kimi.ai", "platform.minimax.io", "platform.moonshot.ai", "qoder.com", "qwen.ai",
+        "solo.trae.ai", "token-plan.ap-southeast-1.maas.aliyuncs.com",
         "token-plan.maas.qwencloudapi.com", "trae-api-sg.mchost.guru", "trae.ai",
         "us-east-1.maas.qwencloudapi.com", "work.trae.ai", "workbuddy.ai", "www.codebuddy.ai",
-        "www.coze.com", "www.qwencloud.com", "www.trae.ai", "www.workbuddy.ai", "z.ai"
+        "www.coze.com", "www.minimax.io", "www.qwencloud.com", "www.trae.ai", "www.workbuddy.ai",
+        "z.ai"
       ]
     }
   };

@@ -642,10 +642,11 @@ test('domestic AI international list covers verified endpoints without taking ov
     assert.ok(domain.length <= 253, domain);
   }
   for (const host of ['www.workbuddy.ai', 'www.codebuddy.ai', 'code.minimax.io', 'platform.minimax.io', 'api.minimax.io',
-    'account.minimax.io', 'agent.minimax.io', 'api1.qoder.sh', 'chat.qwen.ai', 'api.z.ai', 'api.moonshot.ai', 'coding-intl.dashscope.aliyuncs.com',
+    'api-us.minimax.io', 'api-uw.minimax.io', 'account.minimax.io', 'agent.minimax.io', 'minimax.io', 'www.minimax.io',
+    'design.minimax.io', 'api1.qoder.sh', 'chat.qwen.ai', 'api.z.ai', 'api.moonshot.ai', 'coding-intl.dashscope.aliyuncs.com',
     'api.coze.com', 'www.trae.ai']) assert.ok(unique.has(host), host);
   for (const host of ['workbuddy.cn', 'copilot.tencent.com', 'code.minimaxi.com', 'api.minimaxi.com', 'api.minimax.chat',
-    'account.minimax.cn', 'agent.minimax.cn', 'agent.minimaxi.com', 'filecdn.minimax.chat',
+    'account.minimax.cn', 'agent.minimax.cn', 'agent.minimaxi.com', 'filecdn.minimax.chat', 'file.cdn.minimax.io',
     'qoder.cn', 'api.moonshot.cn', 'www.kimi.com', 'open.bigmodel.cn', 'zchat.z.ai', 'chatglm.cn', 'trae.cn', 'www.coze.cn',
     'aliyuncs.com', 'dashscope.aliyuncs.com', 'coding.dashscope.aliyuncs.com', 'mchost.guru', 'trae-api-cn.mchost.guru',
     'byteintlapi.com', 'tencent.com', 'tencentcloud.com', 'qwencloudapi.com', 'cn-beijing.maas.qwencloudapi.com',

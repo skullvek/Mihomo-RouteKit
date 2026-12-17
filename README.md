@@ -54,10 +54,10 @@
 
 | 客户端 | 平台 | 脚本版本 | 脚本 |
 | --- | --- | --- | --- |
-| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.16-r1` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
-| **FlClash** | Android / Windows / macOS / Linux | `2026.12.16-r1` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
+| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.17-r1` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
+| **FlClash** | Android / Windows / macOS / Linux | `2026.12.17-r1` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
 
-> 两份脚本顶部版本标识当前统一为 `2026.12.16-r1`，并非每次补丁提交都修改版本标识。
+> 两份脚本顶部版本标识当前统一为 `2026.12.17-r1`，并非每次补丁提交都修改版本标识。
 >
 > 脚本需要内核支持 `include-all`、`exclude-type`、Rule Providers、`.mrs` 等特性。[Clash Verge Rev v2.6.0](https://github.com/clash-verge-rev/clash-verge-rev/releases/tag/v2.6.0) 使用 Mihomo v1.19.35。[FlClash v0.9.6](https://github.com/concord-net/FlClash/releases/tag/v0.9.6) 已切换到 [Concord](https://github.com/concord-net/concord/tree/1a5fa60285bc2a864a5cd539c55a81f13b31eba0)。请按客户端选脚本，Mihomo 测试结果不能直接用于判断 Concord 的兼容性。
 
@@ -244,7 +244,7 @@ AI 组选项仅包含：
 | 服务 | 核对入口 |
 | --- | --- |
 | WorkBuddy / CodeBuddy | [WorkBuddy 国际版](https://www.workbuddy.ai/document/term)、[CodeBuddy 国际站登录](https://www.codebuddy.ai/docs/cli/quickstart) |
-| MiniMax | [MiniMax Code 国际版登录](https://code.minimax.io/docs/cli/quick-start)、[M Plan / 国际 API](https://platform.minimax.io/docs/m-plan/other-tools)；另收录国际 CLI 使用的 `account.minimax.io` 与 `agent.minimax.io` |
+| MiniMax | [MiniMax Code 国际版登录](https://code.minimax.io/docs/cli/quick-start)、[M Plan / 国际 API](https://platform.minimax.io/docs/m-plan/other-tools)；另收录国际 CLI 使用的 `account.minimax.io` 与 `agent.minimax.io`，国际主站与产品站 `minimax.io` / `www.minimax.io` / `design.minimax.io`，以及 US Hosting 端点 `api-us.minimax.io` 与 US West 端点 `api-uw.minimax.io` |
 | Qoder | [官方登录和连接域名](https://docs.qoder.com/troubleshooting/common-issue.md) |
 | Qwen / 阿里云 Model Studio | [Qwen Code 登录](https://qwenlm.github.io/qwen-code-docs/en/users/configuration/auth)、[QwenCloud 国际端点](https://docs.qwencloud.com/developer-guides/getting-started/regions)、[Model Studio 分区端点](https://www.alibabacloud.com/help/en/model-studio/base-url) |
 | Z.ai / 智谱 | [GLM Coding Plan 国际入口](https://docs.z.ai/devpack/quick-start) |

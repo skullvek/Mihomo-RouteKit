@@ -27,9 +27,22 @@ function alignPseudoPattern(output) {
   }
   return output;
 }
+// Reviewed behavior delta: MiniMax international entry points added to the built-in list.
+const aiInternationalAdditions = ['api-us.minimax.io', 'api-uw.minimax.io', 'design.minimax.io', 'minimax.io', 'www.minimax.io'];
+function alignAiInternationalPayload(output) {
+  const provider = output['rule-providers']?.SKULL_ChinaAIInternational;
+  if (!provider || !Array.isArray(provider.payload)) return output;
+  const missing = aiInternationalAdditions.filter(host => !provider.payload.includes(host));
+  if (missing.length) {
+    assert.deepEqual(missing, aiInternationalAdditions, 'historical payload must contain none or all reviewed additions');
+    provider.payload = [...provider.payload, ...missing].sort();
+  }
+  return output;
+}
 function expectedCompat(output, file) {
   if (!output || typeof output !== 'object') return output;
   alignPseudoPattern(output);
+  alignAiInternationalPayload(output);
   if (!output.rules?.includes('RULE-SET,SKULL_CustomProxy,国外流量')) return output;
   const index = output.rules.indexOf('RULE-SET,SKULL_OpenAI,ChatGPT');
   assert.equal(output.rules[index - 1], 'DOMAIN-SUFFIX,generativelanguage.googleapis.com,REJECT');
