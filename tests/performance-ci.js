@@ -11,7 +11,7 @@ const {ROOT, SCRIPTS, FLCLASH_TRACE, readRuleList} = require('./helpers');
 const {expectedCompat, expectedDiagnostics} = require('./compat-delta');
 const {node} = require('./repair-cases');
 const BASELINE = '3b869b557381110754b8768b39d104be63ee03b2';
-const PROXY_FALLBACK_SNAPSHOT = '9dc4b414cfe05b9c198a89618cee8dbf1aa0ede4';
+const PROXY_FALLBACK_SNAPSHOT = '0356cb6ad2297128743defd0fbbad82c73efb5d4';
 const baselineOnly = process.argv.includes('--baseline-only');
 if (!process.env.CI) throw new Error('Performance/equivalence audit runs in cloud CI only');
 const fallbackPayload = execFileSync('git', ['show', `${PROXY_FALLBACK_SNAPSHOT}:rules/proxy.list`], {cwd: ROOT, encoding: 'utf8'})
