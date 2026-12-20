@@ -39,10 +39,23 @@ function alignAiInternationalPayload(output) {
   }
   return output;
 }
+// Reviewed behavior delta: antdigital.com added to the built-in proxy patch snapshot.
+const proxyFallbackAdditions = ['+.antdigital.com'];
+function alignProxyFallbackPayload(output) {
+  const provider = output['rule-providers']?.SKULL_CustomProxy;
+  if (!provider || !Array.isArray(provider.payload)) return output;
+  const missing = proxyFallbackAdditions.filter(domain => !provider.payload.includes(domain));
+  if (missing.length) {
+    assert.deepEqual(missing, proxyFallbackAdditions, 'historical payload must contain none or all reviewed additions');
+    provider.payload = [...provider.payload, ...missing];
+  }
+  return output;
+}
 function expectedCompat(output, file) {
   if (!output || typeof output !== 'object') return output;
   alignPseudoPattern(output);
   alignAiInternationalPayload(output);
+  alignProxyFallbackPayload(output);
   if (!output.rules?.includes('RULE-SET,SKULL_CustomProxy,国外流量')) return output;
   const index = output.rules.indexOf('RULE-SET,SKULL_OpenAI,ChatGPT');
   assert.equal(output.rules[index - 1], 'DOMAIN-SUFFIX,generativelanguage.googleapis.com,REJECT');
