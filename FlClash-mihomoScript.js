@@ -1,5 +1,5 @@
 // FlClash 扩展脚本（Android / Windows / macOS / Linux）
-// Version: 2026.12.17-r1
+// Version: 2026.12.20-r1
 // 生成自 src/routekit.js.in；维护者请使用 scripts/sync-scripts.js。
 // 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；地区聚合（自动测速 + 手动节点，按订阅实际地区动态出现）。
 // 用法：新建脚本并粘贴全文；当前订阅 -> 扩展/覆写 -> 脚本，选中本脚本。
@@ -649,7 +649,8 @@ function main(config) {
       "+.voovmeeting.com", "+.klingai.com", "+.wetv.vip", "+.iq.com",
       "+.bilibili.tv", "+.joox.com", "+.tiktokrow-cdn.com", "+.pikpakdrive.com",
       "+.pikpak.me", "+.alibabacloud.com", "+.tencentcloud.com", "dashscope-intl.aliyuncs.com",
-      "dashscope-us.aliyuncs.com", "+.ap-southeast-1.maas.aliyuncs.com", "+.ap-northeast-1.maas.aliyuncs.com", "+.today.ai"
+      "dashscope-us.aliyuncs.com", "+.ap-southeast-1.maas.aliyuncs.com",
+      "+.ap-northeast-1.maas.aliyuncs.com", "+.today.ai", "+.antdigital.com"
     ]),
     SKULL_FakeIPFilter: customDomainProvider("fake-ip-filter.list"),
 

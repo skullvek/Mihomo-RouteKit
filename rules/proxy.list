@@ -55,3 +55,6 @@ dashscope-us.aliyuncs.com
 
 # Today AI also has an independent local route and DNS policy in both scripts.
 +.today.ai
+
+# Ant Digital: CN-classified domestic site; some direct uplinks drop the antdigital.com handshake, so keep it on the proxy.
++.antdigital.com

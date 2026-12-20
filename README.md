@@ -54,10 +54,10 @@
 
 | 客户端 | 平台 | 脚本版本 | 脚本 |
 | --- | --- | --- | --- |
-| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.17-r1` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
-| **FlClash** | Android / Windows / macOS / Linux | `2026.12.17-r1` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
+| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.20-r1` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
+| **FlClash** | Android / Windows / macOS / Linux | `2026.12.20-r1` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
 
-> 两份脚本顶部版本标识当前统一为 `2026.12.17-r1`，并非每次补丁提交都修改版本标识。
+> 两份脚本顶部版本标识当前统一为 `2026.12.20-r1`，并非每次补丁提交都修改版本标识。
 >
 > 脚本需要内核支持 `include-all`、`exclude-type`、Rule Providers、`.mrs` 等特性。[Clash Verge Rev v2.6.0](https://github.com/clash-verge-rev/clash-verge-rev/releases/tag/v2.6.0) 使用 Mihomo v1.19.35。[FlClash v0.9.6](https://github.com/concord-net/FlClash/releases/tag/v0.9.6) 已切换到 [Concord](https://github.com/concord-net/concord/tree/1a5fa60285bc2a864a5cd539c55a81f13b31eba0)。请按客户端选脚本，Mihomo 测试结果不能直接用于判断 Concord 的兼容性。
 
@@ -476,7 +476,7 @@ api.example.net
 > [!IMPORTANT]
 > **仓库地址迁移：** 两份脚本及安装链接均指向 `skullvek/Mihomo-RouteKit`。使用旧版的用户请更新脚本并重新应用配置，再更新规则集；只更新订阅不会改写已导入脚本的下载地址。
 
-部分国际服务域名被 CN 分类收录，另有 Qoder、MiniMax、Moonshot、TikTok/PikPak 关联域名曾同时出现在 CN 和 Foreign 集合中。`SKULL_CustomProxy` 处理未被优先规则接管的例外，业务和 DNS 都经 `国外流量`；已收录的国产 AI 国际版主机则先命中其独立组。
+部分国际服务域名被 CN 分类收录，另有 Qoder、MiniMax、Moonshot、TikTok/PikPak 关联域名曾同时出现在 CN 和 Foreign 集合中。`SKULL_CustomProxy` 处理未被优先规则接管的例外，业务和 DNS 都经 `国外流量`；已收录的国产 AI 国际版主机则先命中其独立组。`antdigital.com` 被 CN 分类收录，但部分直连网络会按域名丢弃其握手，同样放在此补丁经 `国外流量` 访问。
 
 | 范围 | 代理补丁覆盖 |
 | --- | --- |
@@ -488,6 +488,7 @@ api.example.net
 | 关联资源 | `tiktokrow-cdn.com`、`pikpakdrive.com`、`pikpak.me` |
 | 国际云 | `alibabacloud.com`、`tencentcloud.com`；精确主机 `dashscope-intl.aliyuncs.com` / `dashscope-us.aliyuncs.com`；新加坡 / 东京业务空间的 `ap-southeast-1.maas.aliyuncs.com` / `ap-northeast-1.maas.aliyuncs.com` 子域 |
 | Today AI | `today.ai` 及子域；本地规则优先，列表条目保留供旧版脚本更新使用 |
+| Ant Digital（蚂蚁数科） | `antdigital.com` 及子域；国内站点被 CN 分类收录，部分直连出口按域名丢弃握手，经代理恢复访问 |
 
 补丁不整体代理 `mchost.guru`、`aliyuncs.com`、`tencentcloudapi.com` 等共享父域；`workbuddy.cn`、`copilot.tencent.com`、`qoder.cn`、`trae.com.cn`、`coze.cn`、`chatglm.cn`、`bigmodel.cn`、`minimaxi.com`、`moonshot.cn`、`wps.cn` 及北京地域百炼接口继续按正常规则处理。可灵的国内 / 全球页面若共用 `klingai.com` 下的同一主机，也会一起经代理；域名规则不能按 URL 路径区分版本。新增资源域名是对已筛查范围的例外，不代表完整覆盖每个应用将来使用的全部 CDN。
 

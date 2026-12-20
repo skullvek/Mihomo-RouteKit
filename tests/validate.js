@@ -166,6 +166,7 @@ for (const file of SCRIPTS) {
     assert.deepEqual(policy['+.today.ai'], policy['rule-set:SKULL_CustomProxy']);
     const providers = out['rule-providers'];
     assert.ok(providers.SKULL_CustomProxy.payload.includes('+.qoder.com'));
+    assert.ok(providers.SKULL_CustomProxy.payload.includes('+.antdigital.com'));
     assert.ok(providers.SKULL_OpenAI.payload.includes('+.chatgpt.com'));
     assert.ok(providers.SKULL_Claude.payload.includes('+.claude.ai'));
   });
@@ -682,6 +683,10 @@ test('international patches cover overseas services without capturing domestic s
   ];
   for (const host of overseas) {
     assert.ok(matchesHost(host, proxy), host + ': overseas exception missing');
+    assert.ok(!matchesHost(host, direct), host + ': earlier direct patch must not win');
+  }
+  for (const host of ['antdigital.com', 'www.antdigital.com']) {
+    assert.ok(matchesHost(host, proxy), host + ': Ant Digital patch missing');
     assert.ok(!matchesHost(host, direct), host + ': earlier direct patch must not win');
   }
   const unpatched = [
