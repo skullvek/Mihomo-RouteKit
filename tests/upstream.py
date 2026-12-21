@@ -61,6 +61,74 @@ def check(item):
             time.sleep(2 ** attempt)
 
 
+# Compare both lists at a single revision, not two independently cached @meta URLs.
+# Text classification drift is a review signal; it does not prove installed MRS membership.
+REVIEWED = '35c897fd08a7e79cdc5b75a8a7a8057baa52284f'
+
+
+def fetch_text(url, limit):
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(url, timeout=20) as response:
+                data = response.read(limit + 1)
+            if not data or len(data) > limit:
+                raise ValueError('empty or oversized classification response')
+            return data.decode('utf-8')
+        except OSError:
+            if attempt == 2:
+                raise
+            time.sleep(2 ** attempt)
+
+
+def overlap(revision, manifest):
+    def load(name):
+        filename = manifest[name][0].rsplit('/', 1)[1].removesuffix('.mrs')
+        url = f'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/{revision}/geo/geosite/{filename}.list'
+        lines = fetch_text(url, 16 * 1024 * 1024).splitlines()
+        exact, suffix = set(), set()
+        for line in lines:
+            if not line or line.startswith('#'):
+                continue
+            host = line.removeprefix('+.').lower()
+            if not re.fullmatch(r'[a-z0-9_.-]+', host) or host.startswith('.'):
+                raise ValueError(f'{name}: unsupported domain pattern, review overlap parser')
+            (suffix if line.startswith('+.') else exact).add(host)
+        if not exact and not suffix:
+            raise ValueError(f'{name}: empty domain list')
+        return exact, suffix
+
+    def matches(host, rules):
+        exact, suffix = rules
+        if host in exact:
+            return True
+        while host:
+            if host in suffix:
+                return True
+            host = host.partition('.')[2]
+        return False
+
+    cn, foreign = load('SKULL_China'), load('SKULL_Foreign')
+    candidates = cn[0] | cn[1] | foreign[0] | foreign[1]
+    return {host for host in candidates if matches(host, cn) and matches(host, foreign)}
+
+
+def report_overlap(manifest):
+    current = json.loads(fetch_text('https://api.github.com/repos/MetaCubeX/meta-rules-dat/commits/meta', 4 * 1024 * 1024))['sha']
+    if not re.fullmatch('[0-9a-f]{40}', current):
+        raise ValueError('unexpected upstream revision')
+    before = overlap(REVIEWED, manifest)
+    after = before if current == REVIEWED else overlap(current, manifest)
+    changes = [f'CN / Foreign text overlap at `{current}`: {len(after)} representative names vs {len(before)} at `{REVIEWED}`.']
+    for label, names in [('Added', after - before), ('Removed', before - after)]:
+        changes.append(f'{label} ({len(names)}): ' + ', '.join(f'`{host}`' for host in sorted(names)[:100]))
+    print('\n'.join(changes))
+    if after - before:
+        print('::warning::New CN/Foreign overlaps. Review higher-priority rules before changing any classification.')
+    if os.getenv('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+            summary.write('\n\n'.join(changes) + '\n')
+
+
 def main():
     if not os.environ.get('CI'):
         raise SystemExit('Only run as a dedicated upstream CI check')
@@ -71,6 +139,7 @@ def main():
         failures = [f'{name}: {error}' for name, error in pool.map(check, desktop.items()) if error]
     if failures:
         raise SystemExit('\n'.join(failures))
+    report_overlap(desktop)
 
 
 if __name__ == '__main__':

@@ -58,20 +58,20 @@
 5. **规则顺序固定**（UDP 遇到不支持 UDP 的出站会继续匹配）：
    LAN（域名 + 私有 IP `no-resolve`）→ 2 条 `PROCESS-NAME`（WhatsApp，进程查找有效时）→ NotebookLM/Gemini 固定后缀 → OpenAI/Claude/Gemini → `SKULL_ChinaAIInternational` → 本地核心代理后缀 → `pool.ntp.org` 与 UDP/123（两端）→（仅 FlClash）Cloudflare `INNER` 探针 → `SKULL_IPCheck` → `SKULL_CustomDirect` → `SKULL_CustomProxy` → `apple@cn` / `microsoft@cn` / 国内游戏与下载 CDN → 7 个游戏平台 → 10 个服务组 → `cn` → `geolocation-!cn` → 5 条服务 IP（`no-resolve`）→ China IP → `MATCH,漏网之鱼`。
    WhatsApp 进程、AI、本地核心代理后缀、IP 检测、代理补丁、游戏平台、14 条国际服务域名、5 条服务 IP（`no-resolve`）及 `geolocation-!cn` 每条路由后紧接同条件 `REJECT`；末尾仍保留 `MATCH,REJECT`。不要改变普通服务组可选 `DIRECT` 的契约。改顺序前先核对重叠域名。
-6. **DNS 结构**：fake-ip `198.18.0.1/16` + `blacklist`（只继承订阅中同为 blacklist 的 filter）；国内域名/自定义直连走国内 DoH `#DIRECT`；默认与境外走 Cloudflare/Google DoH `#国外流量`；AI 域名、本地核心代理后缀、IP 检测的 `nameserver-policy` 与业务规则共用对应出口（IP 检测走 `#全球手动`）。`direct-nameserver` 与 `proxy-server-nameserver` 使用国内 DoH，节点域名单独解析防止循环。`direct-nameserver-follow-policy: true`，直连拨号也遵守明确 policy；未命中 policy 时回落 `direct-nameserver`。
+6. **DNS 结构**：fake-ip `198.18.0.1/16` + `blacklist`（只继承订阅中同为 blacklist 的 filter）；自定义直连及明确的 Apple CN / Microsoft CN / 国内游戏和下载 CDN 走国内 DoH `#DIRECT`；补丁之后 DNS 优先级为国内专用集合 → 21 个普通服务/游戏平台域名集合和 `SKULL_Foreign` → `SKULL_China`。国际服务、境外及默认查询走 Cloudflare/Google DoH `#国外流量`，即使业务组首次默认 DIRECT 也不改变解析出口；AI 域名、本地核心代理后缀、IP 检测的 `nameserver-policy` 与业务规则共用对应出口（IP 检测走 `#全球手动`）。`direct-nameserver` 与 `proxy-server-nameserver` 使用国内 DoH，节点域名单独解析防止循环。`direct-nameserver-follow-policy: true`，直连拨号也遵守明确 policy；未命中 policy 时回落 `direct-nameserver`。
 7. **`rules/*.list` 只写域名**：`+.example.com` 匹配主域与全部子域，裸域名精确匹配。不写 `DOMAIN-SUFFIX,`、策略名或 `payload:`。CI 会校验格式、重复行、直连/代理冲突，并拒绝把共享父域整体代理（如 `mchost.guru`、`aliyuncs.com`）。
 8. **provider/判环语义**：provider 先对原名/原 YAML 类型过滤，再应用 override；只有可完整枚举且过滤/改名语义可靠的 inline payload 可裁剪，HTTP/file payload 仅 fallback。正则匹配为 true/false/未知，未知不得用于删地区或认定循环。显式组成员不应用 `filter`，仅应用排除式与 AdapterType 类型；保留引用与有效执行图分离，纯组拓扑环仍须切断。`default-selected` 是偏好。畸形 `use` 必须规范化、告警，空组用 REJECT，不能只避开 JS 异常。
 9. **不得提交**真实订阅 URL、节点密码、UUID、Token、Cookie；测试数据一律用 `*.example` 假域名。
 10. **无缓存保护与继承边界**：`CRITICAL_PROXY_SUFFIXES`、`SKULL_IPCheck`、`SKULL_ChinaAIInternational` 的业务规则及 DNS policy 不依赖远端；HTTP `payload` 只作内置快照，会被有效缓存或下载替换。`SKULL_CustomProxy.payload` 的来源 SHA 记在 `tests/performance-ci.js`，仅在有意刷新快照时更新，不跟随普通热更新。Mihomo 会解析全部 `sub-rules`，因此脚本保留其目标旧组，改写冲突别名；`SUB-RULE` 的目标是子规则名称，不按代理组改写。订阅中的专用入站仍可指定子规则，主规则的出口约束不覆盖该链。
 
-11. **依赖修复**。对象或四段字符串 tunnel 都要检查目标。旧组无成员来源时降级为 `REJECT`。`empty-fallback` 仅引用静态出站。子规则缺失或成环时按原条件拒绝。订阅规则集与项目重名时保留订阅原名，检查项目别名、缓存路径、主规则、DNS 和 Fake-IP 引用。
+11. **依赖修复**。对象或四段字符串 tunnel 都要检查目标。旧组无成员来源时降级为 `REJECT`。未指定空组出口时显式设置 `empty-fallback: REJECT`，可证明生效的静态 fallback 参与拨号判环，未知清单不作为空组证明。`empty-fallback` 仅引用静态出站。子规则缺失或成环时按原条件拒绝。订阅规则集与项目重名时保留订阅原名，检查项目别名、缓存路径、主规则、DNS 和 Fake-IP 引用。
 12. **特殊出站和测速**。`SPECIAL_TYPES` 同时约束手动组、自动加入的成员及地区裁剪。保留显式 `health-check.enable: false`。不同 URL 的测速组仍可能向 Mihomo 注册额外探测。
 
 ### 3.4 两端允许的差异
 
 | 项 | Clash Verge Rev | FlClash |
 | --- | --- | --- |
-| DNS 策略 | `rule-set:` 前缀分层使用大小写，保持 CVR 排序后 LAN、AI、NTP、IP 检测及补丁的优先级。固定后缀使用 `SKULL_GeminiLocal`、`SKULL_CoreProxy` 和 `SKULL_NtpLocal` | 小写前缀和后缀键，保留原顺序 |
+| DNS 策略 | `rule-set:` 前缀分层使用大小写，保持 CVR 排序后 LAN、AI、NTP、IP 检测及补丁的优先级，接 `RULe-Set` 国内专用、`RULe-sET` 国际服务和境外集合，最后是小写通用 CN。固定后缀使用 `SKULL_GeminiLocal`、`SKULL_CoreProxy` 和 `SKULL_NtpLocal` | 小写前缀和后缀键，保留原顺序 |
 | `tun` | 只补缺失项，不强制开启 | 不写 |
 | `mode` / `unified-delay` | 写入，但客户端可回写 | 不写 |
 | `tcp-concurrent` / `find-process-mode` | `true` / `strict` | 不写 |

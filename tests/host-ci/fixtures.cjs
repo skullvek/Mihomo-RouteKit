@@ -54,6 +54,14 @@ function contracts(config, input) {
     ]);
     assert.deepEqual(keys.slice(0, 11), [...keys.slice(0, 11)].sort());
     assert.ok(keys.every(k => /^rule-set:/i.test(k)), 'no bare-domain key before LAN');
+    assert.deepEqual(keys.slice(11).map(k => k.split(':')[0]), [
+      ...Array(4).fill('RULe-Set'), ...Array(22).fill('RULe-sET'), 'rule-set'
+    ]);
+    assert.ok(keys.at(-1).endsWith('SKULL_China'));
+    for (const key of keys.slice(11)) {
+      const foreign = key.startsWith('RULe-sET:');
+      assert.ok(config.dns['nameserver-policy'][key].every(url => url.endsWith(foreign ? '#国外流量' : '#DIRECT')));
+    }
     for (const key of keys) assert.ok(config['rule-providers'][key.slice(key.indexOf(':') + 1)], key);
     for (const suffix of ['GeminiLocal', 'CoreProxy', 'NtpLocal']) {
       const key = keys.find(k => k.endsWith('SKULL_' + suffix));
@@ -85,7 +93,7 @@ function prepare() {
   if (host === 'cvr') {
     const collision = clone(base);
     collision['rule-providers'] = {};
-    for (const suffix of ['Lan', 'GeminiLocal', 'CoreProxy', 'NtpLocal', 'IPCheck']) {
+    for (const suffix of ['Lan', 'GeminiLocal', 'CoreProxy', 'NtpLocal', 'IPCheck', 'Google', 'GamesCN', 'Foreign', 'China']) {
       collision['rule-providers']['SKULL_' + suffix] = {
         type: 'inline', behavior: 'domain', format: 'text', payload: ['old-' + suffix.toLowerCase() + '.example']
       };
@@ -136,12 +144,12 @@ function routing(bundle) {
       ips[suffix] = ip;
       overlay(suffix, ip + '/32');
       add('', target, {ip, ip_lookups: 0});
+      if (target !== 'DIRECT') add('', 'REJECT', {ip, skip: target, network: 'udp', ip_lookups: 0});
     } else {
       const host = suffix.toLowerCase() + '.example';
       overlay(suffix, host);
       add(host, target, {ip_lookups: 0});
-      if (['OpenAI', 'Claude', 'Gemini', 'CustomProxy', 'Foreign',
-        'Steam', 'YouTube', 'Google', 'GitHub', 'WhatsApp', 'Netflix'].includes(suffix)) {
+      if (target !== 'DIRECT') {
         add(host, 'REJECT', {skip: target, network: 'udp'});
       }
     }
@@ -181,8 +189,12 @@ function routing(bundle) {
   add('unknown.example', 'REJECT', {process: 'WhatsApp.exe', skip: 'WhatsApp', network: 'udp'});
   add('', 'DIRECT', {ip: '192.168.1.1', ip_lookups: 0});
   add('', 'DIRECT', {ip: '192.168.1.1', process: 'WhatsApp.exe', ip_lookups: 0});
-  add('', 'REJECT', {ip: ips.GoogleIP, skip: 'Google', network: 'udp', ip_lookups: 0});
-  add('', 'REJECT', {ip: ips.MetaIP, skip: 'WhatsApp', network: 'udp', ip_lookups: 0});
+  overlay('Microsoft', '+.github.com');
+  overlay('Microsoft', '+.windows.net');
+  add('api.github.com', 'GitHub');
+  add('openaiassets.blob.core.windows.net', 'ChatGPT');
+  add('nas.localdomain', 'DIRECT');
+  add('www.baidu.com', 'DIRECT');
   add('fallback-only.cn', 'DIRECT');
   add('quiet.example', '漏网之鱼', {resolve: ips.GoogleIP, ip_lookups: 1});
   add('china-ip.example', 'DIRECT', {resolve: ips.ChinaIP, ip_lookups: 1});

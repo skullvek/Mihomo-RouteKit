@@ -76,7 +76,9 @@ const edgeCases = [
 function instrument(source) {
   // Keep instrumentation VM-local and out of timing runs. Fail if a seam moves.
   const match = 'memberStatus(proxy, options, true, explicit, newNames.has(options.name)) === true';
-  const reach = 'const reaches = (name, target, seen = new Set()) => {';
+  // Count every visited entry in both the historical recursion and the iterative traversal.
+  const pop = 'const current = pending.pop();';
+  const reach = source.includes(pop) ? pop : 'const reaches = (name, target, seen = new Set()) => {';
   for (const seam of [match, reach]) assert.equal(source.split(seam).length, 2, 'Missing or duplicate work counter: ' + seam);
   return source.replace(match, `(__dialerWork.groupTests += 1, ${match})`)
     .replace(reach, reach + '\n      __dialerWork.reachVisits += 1;');

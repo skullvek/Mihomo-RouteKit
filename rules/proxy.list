@@ -58,3 +58,7 @@ dashscope-us.aliyuncs.com
 
 # Ant Digital: CN-classified domestic site; some direct uplinks drop the antdigital.com handshake, so keep it on the proxy.
 +.antdigital.com
+
+# Confirmed CN/Foreign overlaps. Do not capture the .ms TLD or all Oracle services.
+1drv.ms
+www.oracle.com

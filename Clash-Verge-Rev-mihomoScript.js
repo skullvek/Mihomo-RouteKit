@@ -1,5 +1,5 @@
 // Clash Verge Rev 全局扩展脚本
-// Version: 2026.12.21-r1
+// Version: 2026.12.21-r2
 // 生成自 src/routekit.js.in；维护者请使用 scripts/sync-scripts.js。
 // 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；地区聚合（自动测速 + 手动节点，按订阅实际地区动态出现）。
 // 用法：订阅 -> 全局扩展脚本（Script）
@@ -15,10 +15,7 @@ function main(config, profileName) {
   const malformedProviders = rawProviders != null &&
     (typeof rawProviders !== "object" || Array.isArray(rawProviders));
   let providers = malformedProviders ? {} : rawProviders;
-  const providerNames = providers && typeof providers === "object"
-    ? Object.keys(providers)
-    : [];
-  const providerCount = providerNames.length;
+  const providerNames = [];
 
   const TEST_URL = "https://www.gstatic.com/generate_204";
   const INTERVAL = 600;
@@ -83,8 +80,33 @@ function main(config, profileName) {
     report("代理提供者", "原配置的 proxy-providers 不是映射，已忽略");
   }
 
-  if (directProxyCount === 0 && providerCount === 0) {
-    return config;
+  for (const name of Object.keys(providers || {})) {
+    const provider = providers[name];
+    if (!provider || typeof provider !== "object" || Array.isArray(provider) ||
+        (provider.type === "inline" && !Array.isArray(provider.payload))) {
+      delete providers[name];
+      report("代理提供者", "已移除无效的代理提供者定义或 inline 清单");
+      continue;
+    }
+    providerNames.push(name);
+  }
+  const providerCount = providerNames.length;
+  if (directProxyCount === 0 && providerCount === 0) return config;
+  if (Array.isArray(config.proxies)) {
+    config.proxies = config.proxies.filter((proxy) => {
+      if (proxy && typeof proxy.name === "string" && typeof proxy.type === "string") return true;
+      report("节点类型", "已忽略名称或类型无效的静态节点");
+      return false;
+    });
+  } else if (config.proxies != null) {
+    delete config.proxies;
+    report("节点类型", "原配置的 proxies 不是数组，已忽略");
+  }
+  for (const key of ["listeners", "tunnels"]) {
+    if (config[key] != null && !Array.isArray(config[key])) {
+      delete config[key];
+      report("入站", `原配置的 ${key} 不是数组，已忽略`);
+    }
   }
 
   // provider 自身的探测设置和自动组的共用测速 URL 是两套任务。
@@ -285,7 +307,9 @@ function main(config, profileName) {
   const memberStatus = (proxy, options, forGroup = false, explicit = false, trusted = false) => {
     const include = explicit || !options.filter ? true : patternMatches(options.filter, proxy.name, trusted);
     const exclude = patternMatches(options["exclude-filter"], proxy.name, trusted);
-    const rawType = String(proxy.type || "").toLowerCase();
+    if ((proxy.type != null && typeof proxy.type !== "string") ||
+        (options["exclude-type"] != null && typeof options["exclude-type"] !== "string")) return null;
+    const rawType = (proxy.type || "").toLowerCase();
     // provider 按原 YAML 类型，组按 AdapterType.String() 类型排除。
     const type = forGroup
       ? ({ ss: "shadowsocks", ssr: "shadowsocksr", select: "selector" }[rawType] || rawType.replace(/-/g, ""))
@@ -307,6 +331,16 @@ function main(config, profileName) {
     return rank;
   };
 
+  const predictableOverride = (override) =>
+    typeof override === "object" && !Array.isArray(override) &&
+    [override["proxy-name"], override["override-expr"]].every(
+      (value) => value === undefined || (Array.isArray(value) && !value.length)
+    ) && [override["additional-prefix"], override["additional-suffix"]].every(
+      (value) => value === undefined || typeof value === "string"
+    );
+  const overriddenName = (proxy, override) =>
+    `${override["additional-prefix"] || ""}${proxy.name}${override["additional-suffix"] || ""}`;
+
   // 只有完整、可预测的 inline 清单可以证明某地区不存在。
   // HTTP/file payload 是 fallback，不代表稍后加载的远端/文件清单。
   const collectKnownNodes = () => {
@@ -323,13 +357,7 @@ function main(config, profileName) {
         continue;
       }
       const override = provider.override || {};
-      if (typeof override !== "object" || Array.isArray(override) ||
-          [override["proxy-name"], override["override-expr"]].some(
-            (value) => value !== undefined && (!Array.isArray(value) || value.length > 0)
-          ) ||
-          [override["additional-prefix"], override["additional-suffix"]].some(
-            (value) => value !== undefined && typeof value !== "string"
-          )) {
+      if (!predictableOverride(override)) {
         complete = false;
         continue;
       }
@@ -343,7 +371,7 @@ function main(config, profileName) {
         const accepted = memberStatus(proxy, provider);
         if (accepted === null) complete = false;
         if (accepted !== true || !isProxyCandidate(proxy)) continue;
-        const name = `${override["additional-prefix"] || ""}${proxy.name}${override["additional-suffix"] || ""}`;
+        const name = overriddenName(proxy, override);
         if (!PSEUDO_NODE_RE.test(name)) names.push(name);
       }
     }
@@ -640,7 +668,8 @@ function main(config, profileName) {
   const customRuleProviders = {
     // 无缓存且下载失败时保留必须直连的域名；规则文件仍由内核正常更新。
     SKULL_CustomDirect: customDomainProvider("direct.list", [
-      "+.wise.com", "+.transferwise.com", "+.wise.us", "+.wise.jobs", "+.wi.se", "+.16688.store"
+      "+.wise.com", "+.transferwise.com", "+.wise.us", "+.wise.jobs", "+.wi.se", "+.16688.store",
+      "+.shanghaidisneyresort.com"
     ]),
     // 随脚本发布的代理补丁快照：无有效缓存且下载失败时仍可纠正已知误判。
     // 此 payload 不是在线列表的并集；有效缓存/下载按 Mihomo 语义替换它。
@@ -658,19 +687,39 @@ function main(config, profileName) {
     ]),
     SKULL_FakeIPFilter: customDomainProvider("fake-ip-filter.list"),
 
-    SKULL_Lan: domainProvider("private.mrs", ["localhost", "+.lan", "+.local", "+.home.arpa"]),
-    SKULL_China: domainProvider("cn.mrs", ["+.cn", "+.xn--fiqs8s"]),
+    SKULL_Lan: domainProvider("private.mrs", [
+      "localhost", "+.lan", "+.local", "+.home.arpa", "+.localdomain", "+.localhost",
+      "localhost.ptlogin2.qq.com", "localhost.sec.qq.com", "localhost.weixin.qq.com",
+      "localhost.work.weixin.qq.com"
+    ]),
+    SKULL_China: domainProvider("cn.mrs", [
+      "+.cn", "+.xn--fiqs8s", "+.xn--fiqz9s", "www.baidu.com", "www.taobao.com", "www.bilibili.com",
+      "www.dingtalk.com", "weixin.qq.com", "wx.qq.com", "www.qq.com", "dns.alidns.com", "doh.pub",
+      "ntp.aliyun.com", "ntp.tencent.com"
+    ]),
     SKULL_Foreign: domainProvider("geolocation-!cn.mrs"),
 
-    SKULL_OpenAI: domainProvider("openai.mrs", ["+.openai.com", "+.chatgpt.com"]),
-    SKULL_Claude: domainProvider("anthropic.mrs", ["+.anthropic.com", "+.claude.ai"]),
+    SKULL_OpenAI: domainProvider("openai.mrs", [
+      "+.openai.com", "+.chatgpt.com", "+.oaistatic.com", "+.oaiusercontent.com", "+.oaistatsig.com",
+      "openaiapi-site.azureedge.net", "openaiassets.blob.core.windows.net",
+      "openaicom-api-bdcpf8c6d2e9atf6.z01.azurefd.net", "openaicomproductionae4b.blob.core.windows.net",
+      "production-openaicom-storage.azureedge.net"
+    ]),
+    SKULL_Claude: domainProvider("anthropic.mrs", [
+      "+.anthropic.com", "+.claude.ai", "+.claude.com", "+.claudeusercontent.com", "+.claude.app"
+    ]),
     SKULL_Gemini: domainProvider("google-gemini.mrs"),
     SKULL_GeminiLocal: inlineSuffixes(GEMINI_SUFFIXES),
     SKULL_CoreProxy: inlineSuffixes(CRITICAL_PROXY_SUFFIXES),
     SKULL_NtpLocal: inlineSuffixes(NTP_SUFFIXES),
 
     SKULL_Google: domainProvider("google.mrs"),
-    SKULL_GitHub: domainProvider("github.mrs"),
+    SKULL_GitHub: domainProvider("github.mrs", [
+      "github.com", "www.github.com", "api.github.com", "codeload.github.com",
+      "objects.githubusercontent.com", "raw.githubusercontent.com", "avatars.githubusercontent.com",
+      "user-images.githubusercontent.com", "release-assets.githubusercontent.com",
+      "github.githubassets.com", "copilot-proxy.githubusercontent.com"
+    ]),
     SKULL_Microsoft: domainProvider("microsoft.mrs"),
     SKULL_MicrosoftCN: domainProvider("microsoft@cn.mrs"),
     SKULL_AppleCN: domainProvider("apple@cn.mrs"),
@@ -918,8 +967,13 @@ function main(config, profileName) {
     const aliases = new Set();
     const retained = [];
 
-    const resolve = (name) => {
-      if (typeof name !== "string" || !name || builtins.has(name)) return name;
+    // 按深度优先顺序展开旧组，先登记别名；不用 JS 调用栈承载订阅深度。
+    const resolveOne = (name, pending) => {
+      if (typeof name !== "string") {
+        report("缺失依赖", "非字符串出站引用已替换为 REJECT");
+        return "REJECT";
+      }
+      if (!name || builtins.has(name)) return name;
       // 旧组因与节点重名已被改名，引用需要先映射到别名。
       if (preAlias.has(name)) name = preAlias.get(name);
       // 仅改写原配置的引用；脚本自建规则集的下载策略在下方独立保留。
@@ -960,11 +1014,39 @@ function main(config, profileName) {
           if (!Array.isArray(copy.proxies) || refs.length !== copy.proxies.length) {
             report("旧组成员", `策略组「${alias}」的 proxies 非法，已移除无效成员`);
           }
-          copy.proxies = refs.map(resolve);
+          copy.proxies = refs;
         }
-        // empty-fallback 只允许内置出站 / 静态节点，不能指向代理组（含 GLOBAL）。
+        pending.push({ copy, invalidUse, next: 0 });
+        return alias;
+      }
+      if (nodes.has(name) || newNames.has(name)) return name;
+      report("缺失依赖", `代理依赖不存在：${name}，已替换为 REJECT`);
+      return "REJECT";
+    };
+    const resolve = (name) => {
+      const pending = [];
+      const root = resolveOne(name, pending);
+      while (pending.length) {
+        const frame = pending[pending.length - 1];
+        const copy = frame.copy;
+        const refs = asArray(copy.proxies);
+        if (frame.next < refs.length) {
+          const index = frame.next++;
+          refs[index] = resolveOne(refs[index], pending);
+          continue;
+        }
+        if (frame.finished) {
+          pending.pop();
+          retained.push(copy);
+          continue;
+        }
+        frame.finished = true;
+        const alias = copy.name;
+        // 未声明时内核会用 COMPATIBLE（直连）；过滤或更新造成空组也必须拒绝。
         const fallback = copy["empty-fallback"];
-        if (fallback !== undefined && fallback !== "") {
+        if (fallback === undefined || fallback === "") {
+          copy["empty-fallback"] = "REJECT";
+        } else {
           const target = builtins.has(fallback) ? fallback : nodeAliases.get(fallback) || fallback;
           if (target !== "GLOBAL" && (builtins.has(target) || nodes.has(target))) copy["empty-fallback"] = target;
           else {
@@ -976,21 +1058,15 @@ function main(config, profileName) {
             !copy["include-all"] && !copy["include-all-proxies"] && (!copy["include-all-providers"] || providerCount === 0)) {
           copy.proxies = ["REJECT"];
           copy["empty-fallback"] = "REJECT";
-          if (!invalidUse) report("旧组成员", `策略组「${alias}」没有可用的成员来源，已回落 REJECT`);
+          if (!frame.invalidUse) report("旧组成员", `策略组「${alias}」没有可用的成员来源，已回落 REJECT`);
         }
         // default-selected 失效时由内核回退；只改写实际指向旧组的默认项。
         const defaultSelected = copy["default-selected"];
         if (preAlias.has(defaultSelected) || old.has(defaultSelected) || nodeAliases.has(defaultSelected) || missingRegionNames.has(defaultSelected)) {
-          copy["default-selected"] = resolve(defaultSelected);
+          copy["default-selected"] = resolveOne(defaultSelected, pending);
         }
-        retained.push(copy);
-        return alias;
       }
-      if (nodes.has(name)) return name;
-      // 显式引用查找内核的静态出站表；provider 成员通过 use 加入组。
-      if (newNames.has(name)) return name;
-      report("缺失依赖", `代理依赖不存在：${name}，已替换为 REJECT`);
-      return "REJECT";
+      return root;
     };
     const rewrite = (object, key) => {
       if (object && object[key]) object[key] = resolve(object[key]);
@@ -1103,30 +1179,40 @@ function main(config, profileName) {
         config["sub-rules"] = subRules;
       }
     }
-    config["proxy-groups"].push(...retained);
+    for (const group of retained) config["proxy-groups"].push(group);
 
     // 原始组引用参与内核拓扑排序，即便排除表达式未知，也必须切断纯组环。
     // 节点 dialer 不参与此步骤；不能把被排除的节点误当成执行边。
     const groups = new Map(config["proxy-groups"].map((group) => [group.name, group]));
     const visitingGroups = new Set();
     const visitedGroups = new Set();
-    const checkGroup = (group) => {
-      if (visitedGroups.has(group.name)) return;
-      visitingGroups.add(group.name);
-      group.proxies = asArray(group.proxies).map((ref) => {
-        if (!groups.has(ref)) return ref;
+    for (const root of groups.values()) {
+      if (visitedGroups.has(root.name)) continue;
+      const stack = [{ group: root, next: 0 }];
+      visitingGroups.add(root.name);
+      while (stack.length) {
+        const frame = stack[stack.length - 1];
+        const group = frame.group;
+        const refs = asArray(group.proxies);
+        if (frame.next === refs.length) {
+          if (!refs.length) delete group.proxies;
+          visitingGroups.delete(group.name);
+          visitedGroups.add(group.name);
+          stack.pop();
+          continue;
+        }
+        const index = frame.next++;
+        const ref = refs[index];
+        if (!groups.has(ref) || visitedGroups.has(ref)) continue;
         if (visitingGroups.has(ref)) {
           report("组循环", `策略组「${group.name}」存在纯组循环，已将引用「${ref}」替换为 REJECT`);
-          return "REJECT";
+          refs[index] = "REJECT";
+        } else {
+          visitingGroups.add(ref);
+          stack.push({ group: groups.get(ref), next: 0 });
         }
-        checkGroup(groups.get(ref));
-        return ref;
-      });
-      if (!group.proxies.length) delete group.proxies;
-      visitingGroups.delete(group.name);
-      visitedGroups.add(group.name);
-    };
-    for (const group of groups.values()) checkGroup(group);
+      }
+    }
     // 只把可能成环的节点放进执行图。无 dialer 或指向内置策略的节点既不是
     // 查询目标，也不能通向其他节点；引用保留和纯组环检查仍用完整配置。
     const graphTarget = (owner) => {
@@ -1141,9 +1227,7 @@ function main(config, profileName) {
       const provider = providers[name];
       if (!provider || !Array.isArray(provider.payload)) continue;
       const override = provider.override || {};
-      if ([override["proxy-name"], override["override-expr"]].some(
-        (value) => value !== undefined && (!Array.isArray(value) || value.length > 0)
-      )) continue;
+      if (!predictableOverride(override)) continue;
       // override 的空字符串也覆盖 provider / 节点的 dialer。
       const sharedOwner = typeof override["dialer-proxy"] === "string" ? override
         : provider["dialer-proxy"] ? provider : null;
@@ -1153,8 +1237,7 @@ function main(config, profileName) {
         const owner = sharedOwner || proxy;
         if (!graphTarget(owner) || memberStatus(proxy, provider) !== true) continue;
         const effective = {
-          ...proxy,
-          name: `${override["additional-prefix"] || ""}${proxy.name}${override["additional-suffix"] || ""}`
+          ...proxy, name: overriddenName(proxy, override)
         };
         dialerNodes.set({}, { proxy: effective, owner, providerName: name });
       }
@@ -1162,6 +1245,34 @@ function main(config, profileName) {
     if (dialerNodes.size === 0) return;
     const matches = (proxy, options, explicit = false) =>
       memberStatus(proxy, options, true, explicit, newNames.has(options.name)) === true;
+    // 拨号图省略了无 dialer 的终点，不能用 members.size 单独证明组为空。
+    // 仅有静态 fallback 指回拨号图时才检查完整来源；未知成员不证明空组。
+    const definitelyEmpty = (group, includeProxies, includeProviders, use) => {
+      for (const name of asArray(group.proxies)) {
+        const proxy = nodes.get(name) || groups.get(name) || { name, type: name === "GLOBAL" ? "select" : name };
+        if (memberStatus(proxy, group, true, true) !== false) return false;
+      }
+      if (includeProxies) {
+        for (const proxy of nodes.values()) {
+          if (memberStatus(proxy, group, true) !== false) return false;
+        }
+      }
+      for (const name of includeProviders ? providerNames : use) {
+        const provider = providers[name];
+        if (!provider || provider.type !== "inline" || !Array.isArray(provider.payload)) return false;
+        const override = provider.override || {};
+        if (!predictableOverride(override)) return false;
+        for (const proxy of provider.payload) {
+          if (!proxy || typeof proxy.name !== "string" || typeof proxy.type !== "string") return false;
+          const status = memberStatus(proxy, provider);
+          if (status === false) continue;
+          if (status === null) return false;
+          const effective = { ...proxy, name: overriddenName(proxy, override) };
+          if (memberStatus(effective, group, true) !== false) return false;
+        }
+      }
+      return true;
+    };
     // 只展开拨号实际到达的组。成员资格与 dialer 出边无关，出边每次仍读取 owner。
     const groupMembers = new Map();
     const getGroupMembers = (name) => {
@@ -1187,20 +1298,29 @@ function main(config, profileName) {
           if (included && matches(entry.proxy, group)) members.add(id);
         }
       }
+      const fallback = group["empty-fallback"];
+      if (!members.size && dialerNodes.has(fallback) && definitelyEmpty(group, includeProxies, includeProviders, use)) {
+        members.add(fallback);
+      }
       groupMembers.set(name, members);
       return members;
     };
     const reaches = (name, target, seen = new Set()) => {
-      if (name === target) return true;
-      if (!name || builtins.has(name) || seen.has(name)) return false;
-      seen.add(name);
-      const entry = dialerNodes.get(name);
-      if (entry) return reaches(entry.owner["dialer-proxy"], target, seen);
-      const members = getGroupMembers(name);
-      if (!members) return false;
-      if (members.has(target)) return true;
-      for (const member of members) {
-        if (reaches(member, target, seen)) return true;
+      const pending = [name];
+      while (pending.length) {
+        const current = pending.pop();
+        if (current === target) return true;
+        if (!current || builtins.has(current) || seen.has(current)) continue;
+        seen.add(current);
+        const entry = dialerNodes.get(current);
+        if (entry) {
+          pending.push(entry.owner["dialer-proxy"]);
+          continue;
+        }
+        const members = getGroupMembers(current);
+        if (!members) continue;
+        if (members.has(target)) return true;
+        for (const member of members) if (!seen.has(member)) pending.push(member);
       }
       return false;
     };
@@ -1219,6 +1339,29 @@ function main(config, profileName) {
   const requireProxy = (condition, group, params = "") => [`${condition},${group}${params}`, `${condition},REJECT${params}`];
   // 优先级：LAN → 进程 → AI / 核心代理 → NTP → IP 检测 → 自定义直连/代理补丁 → 服务 → 中国域名 → 国外域名 → IP → MATCH
   // NotebookLM / Gemini 必须早于通用 Google。
+  const serviceRoutes = [
+    ["SKULL_Steam", "游戏平台"],
+    ["SKULL_Epic", "游戏平台"],
+    ["SKULL_BattleNet", "游戏平台"],
+    ["SKULL_EA", "游戏平台"],
+    ["SKULL_Ubisoft", "游戏平台"],
+    ["SKULL_Riot", "游戏平台"],
+    ["SKULL_Xbox", "游戏平台"],
+    ["SKULL_YouTube", "YouTube"],
+    ["SKULL_Google", "Google"],
+    ["SKULL_GitHub", "GitHub"],
+    ["SKULL_Microsoft", "Microsoft"],
+    ["SKULL_Apple", "Apple"],
+    ["SKULL_Telegram", "Telegram"],
+    ["SKULL_WhatsApp", "WhatsApp"],
+    ["SKULL_X", "X"],
+    ["SKULL_Netflix", "流媒体"],
+    ["SKULL_Disney", "流媒体"],
+    ["SKULL_PrimeVideo", "流媒体"],
+    ["SKULL_HBO", "流媒体"],
+    ["SKULL_Spotify", "流媒体"],
+    ["SKULL_TikTok", "流媒体"]
+  ];
   config.rules = [
     // LAN（私有网段前置，避免桌面端 WhatsApp 进程规则截走局域网纯 IP 通信）
     "RULE-SET,SKULL_Lan,DIRECT",
@@ -1256,30 +1399,8 @@ function main(config, profileName) {
     "RULE-SET,SKULL_GamesCN,DIRECT",
     "RULE-SET,SKULL_GamesDownloadCN,DIRECT",
 
-    // 游戏平台先于 Microsoft 等通用服务匹配，避免 Xbox 被其提前接管。
-    ...requireProxy("RULE-SET,SKULL_Steam", "游戏平台"),
-    ...requireProxy("RULE-SET,SKULL_Epic", "游戏平台"),
-    ...requireProxy("RULE-SET,SKULL_BattleNet", "游戏平台"),
-    ...requireProxy("RULE-SET,SKULL_EA", "游戏平台"),
-    ...requireProxy("RULE-SET,SKULL_Ubisoft", "游戏平台"),
-    ...requireProxy("RULE-SET,SKULL_Riot", "游戏平台"),
-    ...requireProxy("RULE-SET,SKULL_Xbox", "游戏平台"),
-
-    // 常用国际服务
-    ...requireProxy("RULE-SET,SKULL_YouTube", "YouTube"),
-    ...requireProxy("RULE-SET,SKULL_Google", "Google"),
-    ...requireProxy("RULE-SET,SKULL_GitHub", "GitHub"),
-    ...requireProxy("RULE-SET,SKULL_Microsoft", "Microsoft"),
-    ...requireProxy("RULE-SET,SKULL_Apple", "Apple"),
-    ...requireProxy("RULE-SET,SKULL_Telegram", "Telegram"),
-    ...requireProxy("RULE-SET,SKULL_WhatsApp", "WhatsApp"),
-    ...requireProxy("RULE-SET,SKULL_X", "X"),
-    ...requireProxy("RULE-SET,SKULL_Netflix", "流媒体"),
-    ...requireProxy("RULE-SET,SKULL_Disney", "流媒体"),
-    ...requireProxy("RULE-SET,SKULL_PrimeVideo", "流媒体"),
-    ...requireProxy("RULE-SET,SKULL_HBO", "流媒体"),
-    ...requireProxy("RULE-SET,SKULL_Spotify", "流媒体"),
-    ...requireProxy("RULE-SET,SKULL_TikTok", "流媒体"),
+    // 游戏平台先于 Microsoft，业务与 DNS 共用同一份服务清单。
+    ...serviceRoutes.flatMap(([name, group]) => requireProxy(`RULE-SET,${name}`, group)),
 
     // 中国大陆域名优先直连
     "RULE-SET,SKULL_China,DIRECT",
@@ -1328,12 +1449,30 @@ function main(config, profileName) {
   const rawInheritedFilter = compatibleFilter && Array.isArray(oldDns["fake-ip-filter"])
     ? oldDns["fake-ip-filter"]
     : [];
-  const inheritedFilter = rawInheritedFilter.filter((entry) => typeof entry === "string");
-  if (inheritedFilter.length !== rawInheritedFilter.length) {
-    report("DNS 继承", "原 DNS fake-ip-filter 含非字符串条目，已忽略");
+  const inheritedFilter = [];
+  for (const raw of rawInheritedFilter) {
+    if (typeof raw !== "string") {
+      report("DNS 继承", "原 DNS fake-ip-filter 含非字符串条目，已忽略");
+      continue;
+    }
+    const entry = raw.trim();
+    if (/^rule-set:/i.test(entry)) {
+      const names = entry.slice(9).split(",").map((name) => name.trim());
+      const valid = names.filter((name) => {
+        if (!name || !Object.prototype.hasOwnProperty.call(mergedRuleProviders, name)) return false;
+        const provider = mergedRuleProviders[name];
+        return provider && (provider.behavior === "domain" || provider.behavior === "classical");
+      });
+      if (valid.length !== names.length) report("DNS 继承", "Fake-IP 规则集缺失或类型不兼容，已忽略无效引用");
+      for (const name of valid) inheritedFilter.push(`rule-set:${name}`);
+    } else if (!entry || entry.includes("..") || entry.endsWith(".") || /^geosite:$/i.test(entry)) {
+      report("DNS 继承", "已忽略无效的 Fake-IP 排除项");
+    } else {
+      inheritedFilter.push(entry);
+    }
   }
   if (!compatibleFilter && Array.isArray(oldDns["fake-ip-filter"]) && oldDns["fake-ip-filter"].length > 0) {
-    report("DNS 继承", `原 DNS fake-ip-filter 使用「${oldFilterMode}」模式，与脚本 blacklist 不兼容；已使用脚本基础排除项`);
+    report("DNS 继承", `原 DNS fake-ip-filter 使用「${typeof oldFilterMode === "string" ? oldFilterMode : "未知"}」模式，与脚本 blacklist 不兼容；已使用脚本基础排除项`);
   }
 
   const DOMESTIC_DNS = [
@@ -1347,6 +1486,17 @@ function main(config, profileName) {
   ];
 
   const dnsRuleSet = (name, prefix = "rule-set") => `${prefix}:${ruleName(name)}`;
+  // 国内专用分类 > 普通国际服务及境外集合 > 通用 CN。业务 DIRECT 不代表允许国内解析。
+  const serviceDns = {};
+  const localPrefix = "RULe-Set";
+  const foreignPrefix = "RULe-sET";
+  for (const name of ["AppleCN", "MicrosoftCN", "GamesCN", "GamesDownloadCN"]) {
+    serviceDns[dnsRuleSet(`SKULL_${name}`, localPrefix)] = [...DOMESTIC_DNS];
+  }
+  for (const [name] of serviceRoutes) {
+    serviceDns[dnsRuleSet(name, foreignPrefix)] = proxyDns("国外流量");
+  }
+  serviceDns[dnsRuleSet("SKULL_Foreign", foreignPrefix)] = proxyDns("国外流量");
 
   config.dns = {
     enable: true,
@@ -1368,6 +1518,7 @@ function main(config, profileName) {
         "+.home.arpa",
         "localhost.ptlogin2.qq.com",
         "localhost.sec.qq.com",
+        "localhost.weixin.qq.com",
         "localhost.work.weixin.qq.com",
         "time.*.com",
         "time.*.org",
@@ -1409,11 +1560,8 @@ function main(config, profileName) {
       [dnsRuleSet("SKULL_IPCheck", "RULe-SET")]: proxyDns("全球手动"),
       [dnsRuleSet("SKULL_CustomDirect", "RULe-SEt")]: [...DOMESTIC_DNS],
       [dnsRuleSet("SKULL_CustomProxy", "RULe-SeT")]: proxyDns("国外流量"),
-      [dnsRuleSet("SKULL_China")]: [...DOMESTIC_DNS],
-      [dnsRuleSet("SKULL_AppleCN")]: [...DOMESTIC_DNS],
-      [dnsRuleSet("SKULL_MicrosoftCN")]: [...DOMESTIC_DNS],
-      [dnsRuleSet("SKULL_GamesCN")]: [...DOMESTIC_DNS],
-      [dnsRuleSet("SKULL_GamesDownloadCN")]: [...DOMESTIC_DNS]
+      ...serviceDns,
+      [dnsRuleSet("SKULL_China")]: [...DOMESTIC_DNS]
     },
 
     // 已判定为 DIRECT 的域名默认回落到国内 DoH，避免手选直连后仍依赖境外 DNS。

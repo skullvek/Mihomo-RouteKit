@@ -21,6 +21,120 @@ const matchesDomain = (host, pattern) => pattern.startsWith('+.')
   ? host === pattern.slice(2) || host.endsWith(pattern.slice(1))
   : host === pattern;
 
+// Compare the same behavioral assertions against the last release and the candidate.
+const auditBaseline = 'ebf465aade507c84b527e7faf70ed4e9be6a4fa8';
+function auditRegression(file, name, check, failure) {
+  test(`${file}: ${name} (r1 baseline fails)`, () => {
+    const source = execFileSync('git', ['show', `${auditBaseline}:${file}`], {cwd: ROOT, encoding: 'utf8'});
+    assert.throws(() => check(input => execute(file, input, {source})), failure);
+  });
+  test(`${file}: ${name}`, () => check(input => execute(file, input)));
+}
+
+for (const file of SCRIPTS) {
+  auditRegression(file, 'deep retained group chains do not consume the JS call stack', run => {
+    const groups = Array.from({length: 6000}, (_, i) => ({name: 'g' + i, type: 'select',
+      proxies: [i === 5999 ? '日本01' : 'g' + (i + 1)]}));
+    const out = run({proxies: [node('日本01', {'dialer-proxy': 'g0'})], 'proxy-groups': groups});
+    assert.equal(out.proxies[0]['dialer-proxy'], 'REJECT');
+    assert.equal(out['proxy-groups'].filter(g => g.hidden && /^g[0-9]+$/.test(g.name)).length, groups.length);
+  }, /call stack|stack overflow/i);
+
+  auditRegression(file, 'non-scalar types cannot abort an otherwise valid subscription', run => {
+    const out = run({proxies: [node('日本01'), {name: 'bad', type: {toString: null}}],
+      'proxy-providers': {broken: null}, listeners: {invalid: true}, tunnels: 'invalid'});
+    assert.deepEqual(out.proxies.map(p => p.name), ['日本01']);
+    assert.deepEqual(out['proxy-providers'], {});
+    assert.ok(!out.listeners && !out.tunnels);
+  }, /convert object to primitive/i);
+
+  auditRegression(file, 'service DNS beats general CN without overriding domestic services', run => {
+    const input = fixture('direct-proxies');
+    input['rule-providers'] = {SKULL_Google: {
+      type: 'inline', behavior: 'domain', format: 'text', payload: ['old.example']
+    }};
+    const out = run(input);
+    const loaded = {
+      __SKULL_RULE__SKULL_Google: ['google-overlap.example'],
+      SKULL_Microsoft: ['global-login.example'],
+      SKULL_Xbox: ['global-game.example', 'local-cdn.example'],
+      SKULL_GamesDownloadCN: ['local-cdn.example'],
+      SKULL_China: ['google-overlap.example', 'local-cdn.example', 'domestic.example']
+    };
+    const entries = Object.entries(out.dns['nameserver-policy']);
+    if (file === SCRIPTS[0]) entries.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+    for (const [host, exit] of [['google-overlap.example', '国外流量'], ['local-cdn.example', 'DIRECT'],
+      ['global-login.example', '国外流量'], ['global-game.example', '国外流量'],
+      ['domestic.example', 'DIRECT'], ['unclassified.example', '国外流量']]) {
+      const selected = entries.find(([key]) => {
+        const set = /^rule-set:(.+)$/i.exec(key);
+        const patterns = set ? set[1].split(',').flatMap(name => loaded[name] || []) : [key];
+        return patterns.some(pattern => matchesDomain(host, pattern));
+      });
+      assert.ok((selected?.[1] || out.dns.nameserver).every(url => url.endsWith('#' + exit)), `DNS egress for ${host}`);
+    }
+    for (const name of ['Microsoft', 'Apple', '游戏平台']) {
+      assert.equal(out['proxy-groups'].find(group => group.name === name)['default-selected'], 'DIRECT');
+    }
+  }, /DNS egress for google-overlap\.example/);
+
+  auditRegression(file, 'GitHub retains its own route when its download fails', run => {
+    const out = run(fixture('direct-proxies'));
+    const providers = out['rule-providers'];
+    for (const host of ['github.com', 'api.github.com', 'raw.githubusercontent.com', 'github.githubassets.com']) {
+      const rules = out.rules.filter(line => /^RULE-SET,SKULL_(?:GitHub|Microsoft),/.test(line));
+      const matched = rules.find(rule => {
+        const name = rule.split(',')[1];
+        const domains = name === 'SKULL_Microsoft' ? ['+.github.com', '+.githubusercontent.com', '+.githubassets.com'] : providers[name].payload || [];
+        return domains.some(pattern => matchesDomain(host, pattern));
+      });
+      assert.equal(matched?.split(',')[2], 'GitHub', `GitHub fallback for ${host}`);
+    }
+  }, /GitHub fallback for github\.com/);
+
+  auditRegression(file, 'OpenAI retains dedicated content and cloud hosts offline', run => {
+    const providers = run(fixture('direct-proxies'))['rule-providers'];
+    for (const host of ['cdn.oaistatic.com', 'files.oaiusercontent.com', 'openaiassets.blob.core.windows.net']) {
+      assert.ok(providers.SKULL_OpenAI.payload.some(pattern => matchesDomain(host, pattern)), `OpenAI fallback for ${host}`);
+    }
+    assert.ok(!providers.SKULL_OpenAI.payload.some(pattern => matchesDomain('unrelated.blob.core.windows.net', pattern)));
+  }, /OpenAI fallback for cdn\.oaistatic\.com/);
+
+  auditRegression(file, 'known split-horizon and domestic bootstrap names work without caches', run => {
+    const providers = run(fixture('direct-proxies'))['rule-providers'];
+    assert.ok(providers.SKULL_Lan.payload.some(pattern => matchesDomain('nas.localdomain', pattern)), 'localdomain must stay local offline');
+    for (const host of ['www.baidu.com', 'weixin.qq.com', 'www.taobao.com', 'www.bilibili.com', 'portal.xn--fiqz9s']) {
+      assert.ok(providers.SKULL_China.payload.some(pattern => matchesDomain(host, pattern)), `domestic fallback for ${host}`);
+    }
+  }, /localdomain must stay local offline/);
+
+  auditRegression(file, 'filters may empty a retained group without implicitly turning it into DIRECT', run => {
+    const out = run({proxies: [node('日本01', {'dialer-proxy': 'legacy'})], 'proxy-groups': [
+      {name: 'legacy', type: 'select', proxies: ['日本01'], 'exclude-filter': '^日本01$'}
+    ]});
+    assert.equal(out['proxy-groups'].find(group => group.name === 'legacy')['empty-fallback'], 'REJECT', 'legacy fallback must fail closed');
+    assert.equal(out.proxies[0]['dialer-proxy'], 'legacy');
+  }, /legacy fallback must fail closed/);
+
+  auditRegression(file, 'an active static empty fallback participates in dialer cycle checks', run => {
+    const out = run({proxies: [node('日本01', {'dialer-proxy': 'legacy'})], 'proxy-groups': [
+      {name: 'legacy', type: 'select', proxies: ['DIRECT'], 'exclude-filter': '^DIRECT$', 'empty-fallback': '日本01'}
+    ]});
+    assert.equal(out.proxies[0]['dialer-proxy'], 'REJECT', 'static fallback dialer loop must be cut');
+  }, /static fallback dialer loop must be cut/);
+
+  auditRegression(file, 'invalid inherited Fake-IP references cannot break core loading', run => {
+    const out = run({proxies: [node('日本01')], 'rule-providers': {
+      valid: {type: 'inline', behavior: 'domain', payload: ['valid.example']},
+      ip: {type: 'inline', behavior: 'ipcidr', payload: ['192.0.2.0/24']}
+    }, dns: {'fake-ip-filter': ['rule-set:missing', 'rule-set:ip,valid', '', 'bad..example', '+.kept.example']}});
+    const filter = out.dns['fake-ip-filter'];
+    assert.ok(!filter.includes('rule-set:missing'), 'missing inherited Fake-IP provider must be removed');
+    assert.ok(!filter.includes('rule-set:ip,valid') && !filter.includes('') && !filter.includes('bad..example'));
+    assert.ok(filter.includes('rule-set:valid') && filter.includes('+.kept.example'));
+  }, /missing inherited Fake-IP provider must be removed/);
+}
+
 regression(SCRIPTS[0], 'DNS precedence survives host mapping sort', run => {
   const {dns, 'rule-providers': providers} = run(fixture('direct-proxies'));
   // Model loaded rules alongside built-in payloads. Several of these hosts
@@ -75,7 +189,7 @@ for (const file of SCRIPTS) {
     assert.ok(rules.indexOf('RULE-SET,SKULL_LanIP,DIRECT,no-resolve') < rules.indexOf('PROCESS-NAME,WhatsApp.exe,WhatsApp'), 'LAN IP precedes WhatsApp process');
     assert.equal(rules[rules.indexOf('RULE-SET,SKULL_Google,Google') + 1], 'RULE-SET,SKULL_Google,REJECT', 'Google UDP guard');
     assert.equal(rules[rules.indexOf('RULE-SET,SKULL_GoogleIP,Google,no-resolve') + 1], 'RULE-SET,SKULL_GoogleIP,REJECT,no-resolve', 'Google IP UDP guard');
-    assert.deepEqual(providers.SKULL_China.payload, ['+.cn', '+.xn--fiqs8s'], 'China offline fallback');
+    assert.deepEqual(providers.SKULL_China.payload.slice(0, 2), ['+.cn', '+.xn--fiqs8s'], 'China offline fallback');
     assert.ok(providers.SKULL_LanIP.payload?.includes('192.168.0.0/16'), 'LAN IP offline fallback');
   }, /LAN IP precedes process rules/);
   regression(file, 'bounded diagnostics retain a configuration and the total count', run => {

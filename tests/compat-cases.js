@@ -5,6 +5,19 @@ const loop = '127.0.0.1:0,127.0.0.1:9';
 const objectTunnel = {network: ['udp'], address: '127.0.0.1:0', target: '127.0.0.1:9', proxy: 'DIRECT'};
 module.exports = [
   {
+    label: 'active-static-fallback-dialer',
+    input: {proxies: [node('JP01', {'dialer-proxy': 'empty'}), node('HK01', {'dialer-proxy': 'active'})],
+      'proxy-groups': [
+        {name: 'empty', type: 'select', proxies: ['DIRECT'], 'exclude-filter': '^DIRECT$', 'empty-fallback': 'JP01'},
+        {name: 'active', type: 'select', proxies: ['DIRECT'], 'empty-fallback': 'HK01'}
+      ]},
+    dialers: {JP01: 'REJECT', HK01: 'active'}, members: {empty: ['JP01'], active: ['DIRECT']}
+  },
+  {
+    label: 'stale-filter-references',
+    input: {proxies: [node('JP01')], dns: {'fake-ip-filter': ['rule-set:absent', 'rule-set:SKULL_LanIP', '+.keep.example']}}
+  },
+  {
     label: 'tunnel-only-dependency',
     input: {proxies: [node('日本01')], 'proxy-groups': [{name: 'Google', type: 'select', proxies: ['日本01']}],
       tunnels: [`tcp/udp,${loop},Google`, `tcp,${loop},missing`, `udp,${loop}`, objectTunnel]},

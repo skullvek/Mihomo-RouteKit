@@ -201,7 +201,7 @@ async function main() {
   let remoteNodes = [node('香港备用')];
   let directAvailable = false;
   const server = http.createServer((req, res) => {
-    if (['/SKULL_Lan', '/SKULL_LanIP', '/SKULL_China', '/SKULL_CustomDirect', '/SKULL_CustomProxy', '/SKULL_OpenAI', '/SKULL_Claude', '/SKULL_Gemini'].includes(req.url)) {
+    if (['/SKULL_Lan', '/SKULL_LanIP', '/SKULL_China', '/SKULL_CustomDirect', '/SKULL_CustomProxy', '/SKULL_OpenAI', '/SKULL_Claude', '/SKULL_Gemini', '/SKULL_GitHub'].includes(req.url)) {
       const available = (req.url === '/SKULL_CustomDirect' || req.url === '/SKULL_CustomProxy') && directAvailable;
       res.writeHead(available ? 200 : 404, {'Content-Type': 'text/plain'});
       res.end(!available ? 'unavailable\n' : req.url === '/SKULL_CustomProxy'

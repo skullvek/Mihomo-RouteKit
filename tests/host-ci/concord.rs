@@ -255,6 +255,28 @@ fn main() {
                 check_probe(&program, &geo, probe);
                 checked += 1;
             }
+            // Swap the live set, rather than appending a simulated download to the fallback.
+            // The competing Microsoft set stays loaded. No downloader or DNS engine is involved.
+            for (provider, behavior, entry) in [
+                ("SKULL_GitHub", Behavior::Domain, "replacement.example"),
+                ("SKULL_China", Behavior::Domain, "new-domestic.example"),
+                ("SKULL_LanIP", Behavior::IpCidr, "192.0.2.5/32"),
+            ] {
+                let parsed = RuleSet::from_entries(behavior, [entry], &env);
+                assert!(parsed.warnings.is_empty() && parsed.geo_faults.is_empty());
+                assert!(env.rule_sets.get(provider).unwrap().store(parsed.set));
+            }
+            for probe in [
+                json!({"host":"api.github.com", "target":"Microsoft"}),
+                json!({"host":"replacement.example", "target":"GitHub"}),
+                json!({"host":"fallback-only.cn", "target":"漏网之鱼"}),
+                json!({"host":"new-domestic.example", "target":"DIRECT"}),
+                json!({"host":"", "ip":"192.168.1.1", "target":"漏网之鱼"}),
+                json!({"host":"", "ip":"192.0.2.5", "target":"DIRECT"}),
+            ] {
+                check_probe(&program, &geo, &probe);
+                checked += 1;
+            }
             if profile.sub_rules.contains_key("host-branch") {
                 for (host, target) in [("branch.example", "legacy-host"), ("miss.example", "REJECT")] {
                     check_probe(&program, &geo, &json!({"host": host, "target": target, "sub_rule": "host-branch"}));

@@ -38,12 +38,12 @@
 | 基础分流 | `全球手动` / `自动选择` / `国外流量` / `漏网之鱼` 四个基础组；`国外流量` 首次默认 `全球手动`，`漏网之鱼` 默认落 `国外流量` |
 | 公网 IP 检测 | 收录的网页、回显 API 及进入内核的客户端内置检测走 `全球手动`；不受 `国外流量` 选项影响 |
 | AI 服务 | ChatGPT、Claude、Gemini / NotebookLM、国产 AI 国际版分别分流，**不提供 `DIRECT` 路径**；四组首次默认 `全球手动` |
-| 常用国际服务 | Google、GitHub、X、YouTube、流媒体（Netflix / Disney+ / Prime Video / HBO Max / Spotify / TikTok）、Telegram、WhatsApp（域名 + Meta 网段 + 桌面进程全接管）、Microsoft、Apple 独立策略组；前七个组首次默认 `全球手动`，Microsoft / Apple 首次默认 `DIRECT` |
+| 常用国际服务 | Google、GitHub、X、YouTube、流媒体（Netflix / Disney+ / Prime Video / HBO Max / Spotify / TikTok）、Telegram、WhatsApp（域名 + Meta 网段 + 可识别的桌面进程，LAN 优先）、Microsoft、Apple 独立策略组；前七个组首次默认 `全球手动`，Microsoft / Apple 首次默认 `DIRECT` |
 | 游戏平台 | 两端均独立分流，首次默认 `DIRECT` |
 | 地区节点 | 香港、澳门、台湾、新加坡、韩国、日本、美国、欧洲、其他地区；节点清单完整时，仅为有节点的地区建组；支持自动测速与手动选择 |
 | 节点整理 | 过滤公告 / 流量提示等伪节点；内联节点按地区分桶、同地区保留订阅原顺序；欧洲与「其他地区」再按国家分组 |
 | Provider | 补齐缺失的健康检查参数，保留显式的 `enable: false`。自动测速组可能另行探测 |
-| DNS | 国内查询直连；默认国外查询经 `国外流量`；提供独立 `direct-nameserver` |
+| DNS | 明确的国内服务直连解析；国际服务、境外集合和默认查询经 `国外流量`；业务直连与解析出口分开选择 |
 | 兼容性 | 处理旧组、子规则、两种 tunnel 写法及规则集重名；畸形 `proxy-providers` / Fake-IP 条目 / CVR tun 降级并告警。高频告警按类型采样并保留总数 |
 | 执行效率 | 节点改名/去重后只排序一次；地区单次分类；单次执行内复用编译正则；无节点 dialer 时跳过有效成员图（仍修复引用与纯组循环） |
 | TUN 管理 | Clash Verge Rev 仅补齐缺失的 TUN 默认项；FlClash 的 VPN / TUN 由 App 管理 |
@@ -54,10 +54,10 @@
 
 | 客户端 | 平台 | 脚本版本 | 脚本 |
 | --- | --- | --- | --- |
-| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.21-r1` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
-| **FlClash** | Android / Windows / macOS / Linux | `2026.12.21-r1` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
+| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.21-r2` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
+| **FlClash** | Android / Windows / macOS / Linux | `2026.12.21-r2` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
 
-> 两份脚本顶部版本标识当前统一为 `2026.12.21-r1`，并非每次补丁提交都修改版本标识。
+> 两份脚本顶部版本标识当前统一为 `2026.12.21-r2`，并非每次补丁提交都修改版本标识。
 >
 > 脚本需要内核支持 `include-all`、`exclude-type`、Rule Providers、`.mrs` 等特性。[Clash Verge Rev v2.6.0](https://github.com/clash-verge-rev/clash-verge-rev/releases/tag/v2.6.0) 使用 Mihomo v1.19.35。[FlClash v0.9.6](https://github.com/concord-net/FlClash/releases/tag/v0.9.6) 已切换到 [Concord](https://github.com/concord-net/concord/tree/1a5fa60285bc2a864a5cd539c55a81f13b31eba0)。请按客户端选脚本，Mihomo 测试结果不能直接用于判断 Concord 的兼容性。
 
@@ -423,12 +423,14 @@ Clash Verge Rev 有 **99 条**、FlClash 有 **101 条**主分流规则。内核
 - 两端均在 AI 和核心代理规则之后、通用服务规则之前直连 `pool.ntp.org` 及其子域与 UDP/123；只按域名和端口处理，不按应用包名整体放行
 - 自定义直连先于自定义代理，二者均优先于普通服务及 CN/Foreign 通用分类；CI 拒绝两个文件中的重叠规则
 - `gemini.google.com`、`gemini.google` 和原有的 NotebookLM、AI Studio、API 后缀共用本地路由与 DNS 保护。即使 Gemini 规则下载失败、Google 规则可用，这些入口仍先匹配 `Gemini / NotebookLM`。
-- AI、核心代理例外、IP 检测、代理补丁、WhatsApp 进程规则、游戏平台、14 条国际服务域名、5 条服务 IP（`no-resolve`）和 `geolocation-!cn` 命中后，所选出口若不支持 UDP，对应流量会被拒绝，不再串组或降到中国 IP / 兜底直连。当服务组或游戏平台选为 `DIRECT` 时，`DIRECT` 原生支持 UDP，不会触发后续 `REJECT`。未分类流量仍按 `漏网之鱼` 选择处理，跳过该组后由最后一条 `MATCH,REJECT` 接管
+- AI、核心代理例外、IP 检测、代理补丁、WhatsApp 进程规则、游戏平台、14 条国际服务域名、5 条服务 IP（`no-resolve`）和 `geolocation-!cn` 在新会话匹配时，所选出口若向内核报告不支持 UDP，对应流量会被拒绝，不再串组或降到中国 IP / 兜底直连。当服务组或游戏平台选为 `DIRECT` 时，`DIRECT` 原生支持 UDP，不会触发后续 `REJECT`。未分类流量仍按 `漏网之鱼` 选择处理，跳过该组后由最后一条 `MATCH,REJECT` 接管
 - `apple@cn` 位于通用 Apple 之前
 - `microsoft@cn` 位于通用 Microsoft 之前
 - 国内游戏域名及下载 CDN 均位于七个平台的通用规则之前；Xbox 位于通用 Microsoft 之前
 - 中国域名位于 `geolocation-!cn` 之前
 - 中国 IP 作为未知域名的最终国内兜底，并允许触发解析
+
+`no-resolve` 只禁止规则主动查 DNS。正常 Fake-IP 还原后会清除假地址，但 hosts、真实地址映射或只嗅探而未替换目标时，已有的私网地址仍可先命中 LAN。`pool.ntp.org` 的域名例外不限端口，UDP/123 例外不检查应用层协议。已选节点声明支持 UDP 但实际不可达时，内核不会因超时重新匹配；能否回退 TCP 取决于应用。Mihomo 的部分入站会复用同一 UDP 会话，切换策略后请断开旧连接再复测。
 
 ### 用「全球手动」检测出口 IP
 
@@ -455,7 +457,7 @@ Clash Verge Rev 有 **99 条**、FlClash 有 **101 条**主分流规则。内核
 
 | 文件 | Provider | 用途 |
 | --- | --- | --- |
-| [`rules/direct.list`](./rules/direct.list) | `SKULL_CustomDirect` | 上游误判的国内域名直连；收录 `chatglm.cn`、`cnbeta.com` 与国内统计 / 广告 / 推送后端；另收录必须绕开代理出口的 Wise 汇款域名 |
+| [`rules/direct.list`](./rules/direct.list) | `SKULL_CustomDirect` | 上游误判的国内域名直连；收录上海迪士尼度假区、`chatglm.cn`、`cnbeta.com` 与国内统计 / 广告 / 推送后端；另收录必须绕开代理出口的 Wise 汇款域名 |
 | [`rules/proxy.list`](./rules/proxy.list) | `SKULL_CustomProxy` | 国内厂商的国际服务与关联资源例外；覆盖 AI、办公、影音和国际云接口，见下表 |
 | [`rules/fake-ip-filter.list`](./rules/fake-ip-filter.list) | `SKULL_FakeIPFilter` | 追加 Fake-IP 兼容排除；初始为 NTP 与 Microsoft 联网检测 |
 
@@ -471,7 +473,7 @@ api.example.net
 
 `CustomDirect` / `CustomProxy` 同时接入 DNS policy，分别使用国内 DoH 直连和境外 DoH 经 `国外流量`，并先于通用 CN 分类；AI DNS 仍优先跟随对应 AI 组。
 
-上述三份普通补丁只需修改对应 `.list`，等待内核更新或手动刷新规则集。无有效缓存且下载失败时，脚本自带基础 LAN 域名与私有 IP 段、`SKULL_China` 的 `+.cn` / `+.xn--fiqs8s`、Wise 和 `16688.store` 的直连条目、发布时的代理补丁快照以及 OpenAI / Claude 的核心域名。有效缓存或成功下载会**替换**该 provider 的内置快照，不与之合并；脚本发布后新加到热更新列表的条目不自动进入内置快照。Gemini 固定后缀、`today.ai`、公网 IP 检测和国产 AI 国际版有独立的本地规则及 DNS policy，不受缓存或补丁内容变化影响。
+上述三份普通补丁只需修改对应 `.list`，等待内核更新或手动刷新规则集。无有效缓存且下载失败时，脚本自带基础 LAN 域名与私有 IP 段、`SKULL_China` 的 `.cn` / `.中国` / `.中國` 与少量国内常用精确主机、Wise、上海迪士尼和 `16688.store` 的直连条目、发布时的代理补丁快照以及 GitHub、OpenAI、Claude 的关键入口。GitHub API、Raw 与部分 OpenAI 云资源可在对应集合单独下载失败时先于 Microsoft 匹配；这不是完整离线镜像。有效缓存或成功下载会**替换**该 provider 的内置快照，不与之合并；脚本发布后新加到热更新列表的条目不自动进入内置快照。Gemini 固定后缀、`today.ai`、公网 IP 检测和国产 AI 国际版有独立的本地规则及 DNS policy，不受缓存或补丁内容变化影响。
 
 > [!IMPORTANT]
 > **仓库地址迁移：** 两份脚本及安装链接均指向 `skullvek/Mihomo-RouteKit`。使用旧版的用户请更新脚本并重新应用配置，再更新规则集；只更新订阅不会改写已导入脚本的下载地址。
@@ -489,6 +491,7 @@ api.example.net
 | 国际云 | `alibabacloud.com`、`tencentcloud.com`；精确主机 `dashscope-intl.aliyuncs.com` / `dashscope-us.aliyuncs.com`；新加坡 / 东京业务空间的 `ap-southeast-1.maas.aliyuncs.com` / `ap-northeast-1.maas.aliyuncs.com` 子域 |
 | Today AI | `today.ai` 及子域；本地规则优先，列表条目保留供旧版脚本更新使用 |
 | Ant Digital（蚂蚁数科） | `antdigital.com` 及子域；国内站点被 CN 分类收录，部分直连出口按域名丢弃握手，经代理恢复访问 |
+| 分类重叠 | `1drv.ms` 与 `www.oracle.com` 仅精确匹配，走普通在线代理补丁，不扩大到 `.ms` 或整个 Oracle 域 |
 
 补丁不整体代理 `mchost.guru`、`aliyuncs.com`、`tencentcloudapi.com` 等共享父域；`workbuddy.cn`、`copilot.tencent.com`、`qoder.cn`、`trae.com.cn`、`coze.cn`、`chatglm.cn`、`bigmodel.cn`、`minimaxi.com`、`moonshot.cn`、`wps.cn` 及北京地域百炼接口继续按正常规则处理。可灵的国内 / 全球页面若共用 `klingai.com` 下的同一主机，也会一起经代理；域名规则不能按 URL 路径区分版本。新增资源域名是对已筛查范围的例外，不代表完整覆盖每个应用将来使用的全部 CDN。
 
@@ -544,7 +547,7 @@ netflix
 facebook
 ```
 
-缓存路径统一位于：
+脚本输出的缓存路径位于下列目录；FlClash v0.9.6 会在后处理时按订阅、名称和 URL 重新指定缓存文件：
 
 ```text
 ./ruleset/skull/
@@ -577,25 +580,26 @@ fake-ip-filter-mode: blacklist
 | Gemini 固定后缀与 `SKULL_Gemini` | Cloudflare DoH / Google DoH | `#Gemini / NotebookLM` |
 | `SKULL_OpenAI` / `SKULL_Claude` | Cloudflare DoH / Google DoH | `#ChatGPT` / `#Claude` |
 | LAN / 私有域名 | 系统 DNS | `system` |
-| 中国域名 / 自定义直连 / Apple CN / Microsoft CN | AliDNS DoH / DNSPod DoH | `#DIRECT` |
+| 其余中国域名 / 自定义直连 / Apple CN / Microsoft CN | AliDNS DoH / DNSPod DoH | `#DIRECT` |
 | `pool.ntp.org` 及子域名（两端） | AliDNS DoH / DNSPod DoH | `#DIRECT` |
 | `SKULL_ChinaAIInternational` 国产 AI 国际版主机 | Cloudflare DoH / Google DoH | `#国产 AI 国际版` |
 | 本地核心代理后缀（`today.ai` 及子域） | Cloudflare DoH / Google DoH | `#国外流量` |
 | `SKULL_IPCheck` 公网 IP 检测主机 | Cloudflare DoH / Google DoH | `#全球手动` |
 | 自定义代理 | Cloudflare DoH / Google DoH | `#国外流量` |
 | 国内游戏与下载 CDN | AliDNS DoH / DNSPod DoH | `#DIRECT` |
+| 普通国际服务、游戏平台与 `geolocation-!cn`（不含先命中的国内特例） | Cloudflare DoH / Google DoH | `#国外流量` |
 | `direct-nameserver` | AliDNS DoH / DNSPod DoH | `DIRECT` |
 | 代理节点域名 | AliDNS DoH / DNSPod DoH | `DIRECT` |
 
 **同一域名命中多份规则时，DNS 策略的顺序会影响解析出口。** [Clash Verge Rev v2.6.0 的脚本结果转换](https://github.com/clash-verge-rev/clash-verge-rev/blob/v2.6.0/crates/clash-verge-profile-script/src/lib.rs#L179-L196) 可能把映射按键名排序。桌面端利用 [Mihomo 对 `rule-set:` 前缀的大小写兼容](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/config/config.go#L1342-L1415)，让 LAN、AI、IP 检测和自定义补丁在排序后仍先于通用国内分类。请保留前缀大小写及规则集原名。例如 `chat.qwen.ai` 应跟随 `国产 AI 国际版`，`ip.cn` 应跟随 `全球手动`。FlClash 继续使用小写前缀及原始后缀策略。
 
-两端均为国内游戏与下载 CDN 设置前置直连规则及国内 DoH policy。普通服务组的流量出口和 DNS 出口可以不同：例如某个域名先命中服务组，但解析时也属于 CN，仍会优先使用国内 DoH。
+两端在自定义补丁之后，按 **Apple CN / Microsoft CN / 国内游戏与下载 CDN → 普通国际服务、游戏平台与 `geolocation-!cn` → 通用 CN** 的顺序解析。后两类重叠时，DNS 优先使用境外 DoH，不把查询同时交给国内上游。业务仍按原顺序匹配：例如同时属于 CN 和 Foreign、未命中更早规则的学术站点，业务仍可使用校园网直连。即使服务组选择 `DIRECT`，其国际域名的解析也可能需要可用代理。
 
 设计目的：
 
 - 国外业务 DNS 查询随代理出口发送，减少直接暴露给本地网络
 - 中国业务使用国内 DNS，保持 CDN / GeoDNS 结果
-- 用户将普通国际服务手动切到 `DIRECT` 时，可使用独立 `direct-nameserver`，避免仍依赖境外代理 DNS
+- 仅在直连拨号没有命中明确 policy 时，使用独立 `direct-nameserver`；Wise 等明确直连例外仍使用国内 DNS
 - 代理服务器域名独立解析，避免 `nameserver → 国外流量 → 节点域名解析` 形成循环依赖
 
 FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 DNS”；保留脚本生成的 `dns.enable: true`。旧版有 DNS 总覆写开关时关闭该覆写开关，详见[快速开始](#flclash)。两端均使用 `direct-nameserver-follow-policy: true`，让 LAN 等明确 policy 控制直连解析；未命中 policy 时回落 `direct-nameserver`（国内 DoH）。
@@ -604,7 +608,7 @@ FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 D
 
 两端均合并 `rule-set:SKULL_FakeIPFilter`、订阅中兼容的 blacklist 和脚本固定排除项，去重后输出。订阅原为 whitelist / rule 模式时不继承其列表，避免把不同语义直接套入 blacklist。
 
-两份脚本均内置局域网（含 `*.localdomain`、`+.home.arpa`）、时间同步（含 `time.*.org`、`ntp.*.org`、`+.pool.ntp.org`、`+.ntp.org.cn`）、QQ 与企业微信本地登录校验（`localhost.ptlogin2.qq.com`、`localhost.sec.qq.com`、`localhost.work.weixin.qq.com`）和 Windows 网络检测的基础排除项。远端补丁 [`rules/fake-ip-filter.list`](./rules/fake-ip-filter.list) 同步收录这些兼容域名，可独立追加，不含国外业务域名或公共 STUN。远端更新失败不会移除脚本本地基础项。排除 Fake-IP 后，连接仍按路由规则选择出口。
+两份脚本均内置局域网（含 `*.localdomain`、`+.home.arpa`）、时间同步（含 `time.*.org`、`ntp.*.org`、`+.pool.ntp.org`、`+.ntp.org.cn`）、QQ、微信与企业微信本地登录校验（`localhost.ptlogin2.qq.com`、`localhost.sec.qq.com`、`localhost.weixin.qq.com`、`localhost.work.weixin.qq.com`）和 Windows 网络检测的基础排除项。远端补丁 [`rules/fake-ip-filter.list`](./rules/fake-ip-filter.list) 收录其中部分固定域名，可独立追加，不含国外业务域名或公共 STUN。远端更新失败不会移除脚本本地基础项。排除 Fake-IP 后，连接仍按路由规则选择出口。
 
 ---
 
@@ -635,7 +639,7 @@ FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 D
 - 依赖成环或指向不存在的目标：切断该引用并替换为 `REJECT`；纯组引用环单独切断，保证配置可加载
 - 显式 `proxies` 只应用组的 `exclude-filter` / AdapterType `exclude-type`，组 `filter` 不影响它们；自动成员再应用 `filter`。已被排除的成员不会触发误切，`default-selected` 只表示偏好，不是执行边
 - 对无法确认的自定义 regexp2 排除式，不据此认定节点在组内，不破坏合法 dialer；可确定的节点/组/provider 循环仍按 REJECT 降级
-- 规范化旧组 `use` 和 `proxies`。没有有效成员来源的旧组回落 `REJECT`。`empty-fallback` 跟随重命名的静态节点，指向组或不存在的出站时改为 `REJECT`。
+- 规范化旧组 `use` 和 `proxies`。没有有效成员来源的旧组回落 `REJECT`。旧组未指定有效空组出口时默认 `REJECT`，避免过滤后隐式直连。明确生效的静态空组出口也参与拨号判环。`empty-fallback` 跟随重命名的静态节点，指向组或不存在的出站时改为 `REJECT`。
 - 订阅规则集与项目同名时，保留订阅定义及其引用，项目规则集使用 `__SKULL_RULE__...` 别名并同步更新路由与 DNS。项目缓存路径冲突时改用独立文件。
 - provider 显式关闭 `health-check`：遵循原设置，不改写
 
@@ -644,7 +648,7 @@ FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 D
 
 日志带 `[SKULL]` 前缀。每类异常最多展示 8 条样本，一次运行最多输出 64 条详情（含提示），长文本按 640 个 UTF-16 码元截断。另留一条异常总数汇总，有省略时列出分类计数。日志接口不可用时仍继续生成配置。
 
-- 畸形输入降级：非映射的 `proxy-providers`、兼容 blacklist 模式下 `fake-ip-filter` 的非字符串条目，以及 Clash Verge Rev 非对象 `tun` 会被忽略或按缺失项补齐，并记录 `[SKULL]` 告警，避免把畸形值原样交给内核。
+- 畸形输入降级：非映射的 `proxy-providers`、兼容 blacklist 模式下 `fake-ip-filter` 的非字符串条目、缺失或不兼容的规则集引用，以及 Clash Verge Rev 非对象 `tun` 会被忽略或按缺失项补齐，并记录 `[SKULL]` 告警，避免把畸形值原样交给内核。
 
 ---
 
@@ -726,7 +730,7 @@ ChatGPT → 美国聚合
 
 ### 普通 Apple 国际流量直连
 
-`Apple` 组首次默认 `DIRECT`，也可手动切换。由于 DNS 已提供 `direct-nameserver`，直连业务不会继续强依赖 `国外流量` 的境外 DNS 出口。
+`Apple` 组首次默认 `DIRECT`，也可手动切换。国际域名的 DNS 仍通过 `国外流量`，业务连接本身不走代理。
 
 中国区 Apple 业务由 `apple@cn` 规则提前直接 `DIRECT`，不受 `Apple` 组选择影响。
 
@@ -862,9 +866,9 @@ bash tests/host-ci/check.sh cvr
 bash tests/host-ci/check.sh concord
 ```
 
-成员检查禁用测速并关闭 DNS、TUN 和入站。分流检查使用回环 SOCKS、DNS 和 HTTP 服务，分别验证 UDP 拒绝、出口选择、DNS 优先级与规则刷新。Fake-IP 和测速分别使用独立内核副本，测速服务只接收回环请求。临时内核在 `finally` 中停止并等待回收，失败时上传合成配置和日志。
+成员检查禁用测速并关闭 DNS、TUN 和入站。分流检查使用回环 SOCKS、DNS 和 HTTP 服务，验证 UDP 拒绝、出口选择、DNS 优先级与规则刷新。Fake-IP 副本保留 `respect-rules` 和策略组标签，境外查询由回环 HTTP CONNECT 代理内的 DNS/TCP 应答器接收，不向公网转发。分开的 DNS 应答器记录查询名和记录类型，对选定场景检查没有误投其他上游，覆盖 Fake-IP 的 A、AAAA、SVCB 和 HTTPS 行为。Fake-IP 和测速分别使用独立内核副本，测速服务只接收回环请求。临时内核在 `finally` 中停止并等待回收，失败时上传合成配置和日志。
 
-[上游规则检查](./.github/workflows/upstream.yml) 每周一或手动触发，单独检查 38 个 `.mrs` 的下载、体积、压缩帧和头部类型。它不验证每个域名的分类。真实节点、客户端后处理、设备 DNS、TUN / VPN 和用户网络下的规则下载仍需实测。
+[上游规则检查](./.github/workflows/upstream.yml) 每周一或手动触发，单独检查 38 个 `.mrs` 的下载、体积、压缩帧和头部类型。同时比较同一上游提交的 `cn.list` 与 `geolocation-!cn.list` 相对审核快照新增和移除的重叠代表域名；新增项产生提醒，不自动调整规则，也不代表本地缓存已经更新。真实节点、客户端后处理、设备 DNS、TUN / VPN 和用户网络下的规则下载仍需实测。
 
 ---
 

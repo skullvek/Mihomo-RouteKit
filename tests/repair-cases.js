@@ -12,8 +12,8 @@ const cases = [
   {label: 'explicit-excluded', input: dependency({'exclude-filter': '^x$'}), dialers: {x: 'g'}, members: {g: ['DIRECT']}, rawMembers: {g: ['x', 'DIRECT']}},
   {label: 'explicit-type-excluded', input: dependency({'exclude-type': 'Shadowsocks'}), dialers: {x: 'g'}, members: {g: ['DIRECT']}, rawMembers: {g: ['x', 'DIRECT']}},
   {label: 'automatic-type-excluded', input: dependency({proxies: ['DIRECT'], 'include-all-proxies': true, 'exclude-type': 'Shadowsocks'}), dialers: {x: 'g'}, members: {g: ['DIRECT']}},
-  {label: 'unicode-excluded', input: dependency({'exclude-filter': '\\w'}, '中文'), dialers: {'中文': 'g'}, members: {g: ['COMPATIBLE']}},
-  {label: 'automatic-unicode-excluded', input: dependency({proxies: ['DIRECT'], 'include-all-proxies': true, 'exclude-filter': '\\w'}, '中文'), dialers: {'中文': 'g'}, members: {g: ['COMPATIBLE']}},
+  {label: 'unicode-excluded', input: dependency({'exclude-filter': '\\w'}, '中文'), dialers: {'中文': 'g'}, members: {g: ['REJECT']}},
+  {label: 'automatic-unicode-excluded', input: dependency({proxies: ['DIRECT'], 'include-all-proxies': true, 'exclude-filter': '\\w'}, '中文'), dialers: {'中文': 'g'}, members: {g: ['REJECT']}},
   // filter affects automatically included members, never the explicit proxies list.
   {label: 'explicit-filter-ignored', input: dependency({filter: '^never$'}), dialers: {x: 'REJECT'}, members: {g: ['x', 'DIRECT']}},
   {label: 'true-node-group-cycle', input: dependency(), dialers: {x: 'REJECT'}, members: {g: ['x', 'DIRECT']}},

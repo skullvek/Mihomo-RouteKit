@@ -52,7 +52,11 @@ function alignProxyFallbackPayload(output) {
   return output;
 }
 // Reviewed behavior delta: offline fallbacks, LAN IP precedence, NTP parity, Fake-IP additions and service UDP guards.
-const CHINA_FALLBACK = ['+.cn', '+.xn--fiqs8s'];
+const CHINA_FALLBACK = [
+  '+.cn', '+.xn--fiqs8s', '+.xn--fiqz9s', 'www.baidu.com', 'www.taobao.com', 'www.bilibili.com',
+  'www.dingtalk.com', 'weixin.qq.com', 'wx.qq.com', 'www.qq.com', 'dns.alidns.com', 'doh.pub',
+  'ntp.aliyun.com', 'ntp.tencent.com'
+];
 const LAN_IP_FALLBACK = [
   '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8',
   '169.254.0.0/16', '172.16.0.0/12', '192.168.0.0/16',
@@ -76,7 +80,7 @@ const OLD_FAKE_IP_TAIL = [
 ];
 const NEW_FAKE_IP_TAIL = [
   '*.lan', '*.local', '*.localdomain', '+.home.arpa',
-  'localhost.ptlogin2.qq.com', 'localhost.sec.qq.com', 'localhost.work.weixin.qq.com',
+  'localhost.ptlogin2.qq.com', 'localhost.sec.qq.com', 'localhost.weixin.qq.com', 'localhost.work.weixin.qq.com',
   'time.*.com', 'time.*.org', 'time.*.gov', 'time.*.edu.cn',
   'ntp.*.com', 'ntp.*.org', '+.pool.ntp.org', '+.ntp.org.cn',
   '+.msftconnecttest.com', '+.msftncsi.com'
@@ -86,6 +90,30 @@ function withFallback(provider, payload) {
   const {type, behavior, format, path, url, interval, proxy, 'size-limit': sizeLimit} = provider;
   return {type, behavior, format, path, url, payload, interval, proxy, 'size-limit': sizeLimit};
 }
+// r2: only transform the old policies; strict serialization checks still cover the candidate.
+function servicePolicies(policy, file) {
+  const domestic = policy['rule-set:SKULL_China'];
+  const local = ['AppleCN', 'MicrosoftCN', 'GamesCN', 'GamesDownloadCN'];
+  const services = [
+    'Steam', 'Epic', 'BattleNet', 'EA', 'Ubisoft', 'Riot', 'Xbox', 'YouTube', 'Google', 'GitHub',
+    'Microsoft', 'Apple', 'Telegram', 'WhatsApp', 'X', 'Netflix', 'Disney', 'PrimeVideo', 'HBO', 'Spotify',
+    'TikTok', 'Foreign'
+  ];
+  const result = {...policy};
+  delete result['rule-set:SKULL_China'];
+  for (const name of local) {
+    const key = 'rule-set:SKULL_' + name;
+    assert.deepEqual(result[key], domestic);
+    delete result[key];
+  }
+  const prefix = tier => file === SCRIPTS[0] ? tier : 'rule-set';
+  for (const name of local) result[prefix('RULe-Set') + ':SKULL_' + name] = domestic;
+  for (const name of services) result[prefix('RULe-sET') + ':SKULL_' + name] = [
+    'https://1.1.1.1/dns-query#国外流量', 'https://8.8.8.8/dns-query#国外流量'
+  ];
+  result['rule-set:SKULL_China'] = domestic;
+  return result;
+}
 function expectedCompat(output, file) {
   if (!output || typeof output !== 'object') return output;
   alignPseudoPattern(output);
@@ -94,6 +122,28 @@ function expectedCompat(output, file) {
   if (!output.rules?.includes('RULE-SET,SKULL_CustomProxy,国外流量')) return output;
   output['rule-providers'].SKULL_China = withFallback(output['rule-providers'].SKULL_China, CHINA_FALLBACK);
   output['rule-providers'].SKULL_LanIP = withFallback(output['rule-providers'].SKULL_LanIP, LAN_IP_FALLBACK);
+  const providers = output['rule-providers'];
+  providers.SKULL_Lan.payload = [
+    'localhost', '+.lan', '+.local', '+.home.arpa', '+.localdomain', '+.localhost',
+    'localhost.ptlogin2.qq.com', 'localhost.sec.qq.com', 'localhost.weixin.qq.com',
+    'localhost.work.weixin.qq.com'
+  ];
+  providers.SKULL_OpenAI.payload = [
+    '+.openai.com', '+.chatgpt.com', '+.oaistatic.com', '+.oaiusercontent.com', '+.oaistatsig.com',
+    'openaiapi-site.azureedge.net', 'openaiassets.blob.core.windows.net',
+    'openaicom-api-bdcpf8c6d2e9atf6.z01.azurefd.net', 'openaicomproductionae4b.blob.core.windows.net',
+    'production-openaicom-storage.azureedge.net'
+  ];
+  providers.SKULL_Claude.payload = [
+    '+.anthropic.com', '+.claude.ai', '+.claude.com', '+.claudeusercontent.com', '+.claude.app'
+  ];
+  providers.SKULL_CustomDirect.payload.push('+.shanghaidisneyresort.com');
+  providers.SKULL_GitHub = withFallback(providers.SKULL_GitHub, [
+    'github.com', 'www.github.com', 'api.github.com', 'codeload.github.com',
+    'objects.githubusercontent.com', 'raw.githubusercontent.com', 'avatars.githubusercontent.com',
+    'user-images.githubusercontent.com', 'release-assets.githubusercontent.com', 'github.githubassets.com',
+    'copilot-proxy.githubusercontent.com'
+  ]);
   const index = output.rules.indexOf('RULE-SET,SKULL_OpenAI,ChatGPT');
   assert.equal(output.rules[index - 1], 'DOMAIN-SUFFIX,generativelanguage.googleapis.com,REJECT');
   output.rules.splice(index, 0, ...additions.flatMap(host => [
@@ -112,7 +162,7 @@ function expectedCompat(output, file) {
       'AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT'
     );
   }
-  let newGuards = 0;
+  const newGuards = new Set();
   output.rules = output.rules.flatMap(rule => {
     const noResolve = rule.endsWith(',no-resolve');
     const withoutParams = noResolve ? rule.slice(0, -',no-resolve'.length) : rule;
@@ -120,14 +170,16 @@ function expectedCompat(output, file) {
     if (comma < 0) return [rule];
     const condition = withoutParams.slice(0, comma);
     if (!NEW_GUARDED_CONDITIONS.has(condition)) return [rule];
-    newGuards += 1;
+    assert.ok(!newGuards.has(condition), 'duplicate historical guard: ' + condition);
+    newGuards.add(condition);
     return [rule, `${condition},REJECT${noResolve ? ',no-resolve' : ''}`];
   });
-  assert.equal(newGuards, NEW_GUARDED_CONDITIONS.size, 'expected exact count of newly guarded rules');
+  assert.equal(newGuards.size, NEW_GUARDED_CONDITIONS.size, 'expected exact count of newly guarded rules');
   const fakeIp = output.dns['fake-ip-filter'];
   assert.deepEqual(fakeIp.slice(-OLD_FAKE_IP_TAIL.length), OLD_FAKE_IP_TAIL);
   output.dns['fake-ip-filter'] = [...new Set([...fakeIp.slice(0, -OLD_FAKE_IP_TAIL.length), ...NEW_FAKE_IP_TAIL])];
   for (const group of output['proxy-groups']) {
+    if (!generatedGroups.has(group.name) && group.hidden && !group['empty-fallback']) group['empty-fallback'] = 'REJECT';
     if (generatedGroups.has(group.name) && group['exclude-type'] === 'Direct|Pass|Compatible') {
       group['exclude-type'] = 'Direct|Pass|Compatible|Reject|RejectDrop|PassRule|Dns|Rematch';
     }
@@ -139,6 +191,7 @@ function expectedCompat(output, file) {
   if (file === SCRIPTS[1]) {
     output.dns['nameserver-policy'] = Object.fromEntries(Object.entries(policy).flatMap(entry =>
       entry[0] === after ? [entry, ...additions.map(host => ['+.' + host, servers])] : [entry]));
+    output.dns['nameserver-policy'] = servicePolicies(output.dns['nameserver-policy'], file);
     return output;
   }
   output['rule-providers'] = Object.fromEntries(Object.entries(output['rule-providers']).flatMap(entry =>
@@ -168,7 +221,7 @@ function expectedCompat(output, file) {
     assert.ok(expected[key], key);
     if (old && old !== 'ntp') delete remaining[old];
   }
-  output.dns['nameserver-policy'] = {...expected, ...remaining};
+  output.dns['nameserver-policy'] = servicePolicies({...expected, ...remaining}, file);
   return output;
 }
 
