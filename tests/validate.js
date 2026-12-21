@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const {SCRIPTS, FLCLASH_TRACE, fixture, readRuleList, execute} = require('./helpers');
 const AI_INTERNATIONAL = '国产 AI 国际版';
-const LOCAL_DNS = new Set(['SKULL_GeminiLocal', 'SKULL_CoreProxy']);
+const LOCAL_DNS = new Set(['SKULL_GeminiLocal', 'SKULL_CoreProxy', 'SKULL_NtpLocal']);
 const INLINE_SKULL_PROVIDERS = new Set(['SKULL_IPCheck', 'SKULL_ChinaAIInternational', ...LOCAL_DNS]);
 // Compare the ordered policies at domain granularity, including CVR's two local DNS sets.
 function expandedPolicy(config) {
@@ -86,7 +86,7 @@ for (const file of SCRIPTS) {
   });
   test(`${file}: core design contracts`, () => {
     const c = execute(file, fixture('direct-proxies'));
-    assert.equal(Object.keys(c['rule-providers']).filter(name => name.startsWith('SKULL_')).length, file === SCRIPTS[0] ? 45 : 43);
+    assert.equal(Object.keys(c['rule-providers']).filter(name => name.startsWith('SKULL_')).length, file === SCRIPTS[0] ? 46 : 43);
     // 香港 + 美国两个地区：4 基础 + 4 AI + 10 服务 + 2 聚合 + 2 隐藏自动 = 22。
     assert.equal(c['proxy-groups'].length, 22);
     const regionNames = c['proxy-groups'].map(g => g.name).filter(name => /聚合$|^其他地区$/.test(name));
@@ -115,6 +115,8 @@ for (const file of SCRIPTS) {
     }
     assert.ok(c.rules.includes('RULE-SET,SKULL_WhatsApp,WhatsApp'));
     assert.ok(c.rules.includes('RULE-SET,SKULL_MetaIP,WhatsApp,no-resolve'));
+    assert.equal(c.rules.indexOf('RULE-SET,SKULL_Lan,DIRECT') + 1, c.rules.indexOf('RULE-SET,SKULL_LanIP,DIRECT,no-resolve'));
+    assert.ok(c.rules.indexOf('RULE-SET,SKULL_LanIP,DIRECT,no-resolve') < c.rules.indexOf('PROCESS-NAME,WhatsApp.exe,WhatsApp'), 'LAN IP must precede process rules');
     assert.ok(c.rules.indexOf('PROCESS-NAME,WhatsApp.exe,WhatsApp') < c.rules.indexOf('RULE-SET,SKULL_OpenAI,ChatGPT'), 'process rule must precede service rules');
     assert.equal(c.rules.filter(rule => rule.endsWith(',流媒体') || rule === 'RULE-SET,SKULL_NetflixIP,流媒体,no-resolve').length, 7);
     assert.deepEqual(c['proxy-groups'].find(g => g.name === '漏网之鱼').proxies, ['国外流量', '全球手动', '自动选择', 'DIRECT']);
@@ -127,16 +129,38 @@ for (const file of SCRIPTS) {
   });
   test(`${file}: mandatory proxy routes reject an unsupported UDP outbound before weaker matches`, () => {
     const {rules} = execute(file, fixture('direct-proxies'));
-    assert.equal(rules.length, file === SCRIPTS[0] ? 69 : 73);
+    assert.equal(rules.length, file === SCRIPTS[0] ? 99 : 101);
     const gemini = rules.filter(rule => rule.startsWith('DOMAIN-SUFFIX,') && rule.endsWith(',Gemini / NotebookLM'));
     assert.equal(gemini.length, 7);
-    for (const rule of [...gemini, 'RULE-SET,SKULL_OpenAI,ChatGPT', 'RULE-SET,SKULL_Claude,Claude',
+    const guarded = [
+      'PROCESS-NAME,WhatsApp.exe,WhatsApp', 'PROCESS-NAME,WhatsApp,WhatsApp',
+      ...gemini, 'RULE-SET,SKULL_OpenAI,ChatGPT', 'RULE-SET,SKULL_Claude,Claude',
       'RULE-SET,SKULL_Gemini,Gemini / NotebookLM', `RULE-SET,SKULL_ChinaAIInternational,${AI_INTERNATIONAL}`,
       'DOMAIN-SUFFIX,today.ai,国外流量',
-      'RULE-SET,SKULL_IPCheck,全球手动', 'RULE-SET,SKULL_CustomProxy,国外流量', 'RULE-SET,SKULL_Foreign,国外流量']) {
+      'RULE-SET,SKULL_IPCheck,全球手动', 'RULE-SET,SKULL_CustomProxy,国外流量',
+      'RULE-SET,SKULL_Steam,游戏平台', 'RULE-SET,SKULL_Epic,游戏平台', 'RULE-SET,SKULL_BattleNet,游戏平台',
+      'RULE-SET,SKULL_EA,游戏平台', 'RULE-SET,SKULL_Ubisoft,游戏平台', 'RULE-SET,SKULL_Riot,游戏平台', 'RULE-SET,SKULL_Xbox,游戏平台',
+      'RULE-SET,SKULL_YouTube,YouTube', 'RULE-SET,SKULL_Google,Google', 'RULE-SET,SKULL_GitHub,GitHub',
+      'RULE-SET,SKULL_Microsoft,Microsoft', 'RULE-SET,SKULL_Apple,Apple', 'RULE-SET,SKULL_Telegram,Telegram',
+      'RULE-SET,SKULL_WhatsApp,WhatsApp', 'RULE-SET,SKULL_X,X',
+      'RULE-SET,SKULL_Netflix,流媒体', 'RULE-SET,SKULL_Disney,流媒体', 'RULE-SET,SKULL_PrimeVideo,流媒体',
+      'RULE-SET,SKULL_HBO,流媒体', 'RULE-SET,SKULL_Spotify,流媒体', 'RULE-SET,SKULL_TikTok,流媒体',
+      'RULE-SET,SKULL_Foreign,国外流量'
+    ];
+    for (const rule of guarded) {
       const index = rules.indexOf(rule);
       assert.ok(index >= 0, rule);
       assert.equal(rules[index + 1], rule.slice(0, rule.lastIndexOf(',') + 1) + 'REJECT');
+    }
+    const guardedIps = [
+      'RULE-SET,SKULL_GoogleIP,Google,no-resolve', 'RULE-SET,SKULL_TelegramIP,Telegram,no-resolve',
+      'RULE-SET,SKULL_XIP,X,no-resolve', 'RULE-SET,SKULL_NetflixIP,流媒体,no-resolve',
+      'RULE-SET,SKULL_MetaIP,WhatsApp,no-resolve'
+    ];
+    for (const rule of guardedIps) {
+      const index = rules.indexOf(rule);
+      assert.ok(index >= 0, rule);
+      assert.equal(rules[index + 1], rule.replace(/,[^,]+,no-resolve$/, ',REJECT,no-resolve'));
     }
   });
   test(`${file}: Gemini suffixes use their routed DNS group and critical sets have local fallback`, () => {
@@ -150,6 +174,12 @@ for (const file of SCRIPTS) {
     }
     const providers = out['rule-providers'];
     assert.deepEqual(providers.SKULL_Lan.payload, ['localhost', '+.lan', '+.local', '+.home.arpa']);
+    assert.deepEqual(providers.SKULL_China.payload, ['+.cn', '+.xn--fiqs8s']);
+    assert.deepEqual(providers.SKULL_LanIP.payload, [
+      '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8',
+      '169.254.0.0/16', '172.16.0.0/12', '192.168.0.0/16',
+      '224.0.0.0/4', '240.0.0.0/4', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8'
+    ]);
     const list = require('node:fs').readFileSync(require('node:path').join(__dirname, '../rules/direct.list'), 'utf8').split(/\r?\n/);
     const fallback = providers.SKULL_CustomDirect.payload;
     for (const domain of ['+.wise.com', '+.transferwise.com', '+.wise.us', '+.wise.jobs', '+.wi.se', '+.16688.store']) assert.ok(fallback.includes(domain));
@@ -201,7 +231,7 @@ for (const file of SCRIPTS) {
     });
     const rules = out.rules;
     const position = rules.indexOf('RULE-SET,SKULL_IPCheck,全球手动');
-    const previous = file === SCRIPTS[0] ? 'DOMAIN-SUFFIX,today.ai,REJECT' : 'AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT';
+    const previous = 'AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT';
     assert.ok(position > rules.indexOf(previous));
     assert.equal(rules[position + 1], 'RULE-SET,SKULL_IPCheck,REJECT');
     for (const other of ['SKULL_CustomDirect', 'SKULL_CustomProxy', 'SKULL_China', 'SKULL_Foreign']) {
@@ -330,7 +360,9 @@ for (const file of SCRIPTS) {
     const input = fixture('direct-proxies');
     input.dns = {'fake-ip-filter': ['+.airport.example', '*.lan', 'rule-set:SKULL_FakeIPFilter']};
     const filter = execute(file, input).dns['fake-ip-filter'];
-    for (const value of ['rule-set:SKULL_FakeIPFilter', '+.airport.example', '*.lan', '*.local', 'time.*.com', '+.pool.ntp.org']) assert.ok(filter.includes(value), value);
+    for (const value of ['rule-set:SKULL_FakeIPFilter', '+.airport.example', '*.lan', '*.local', '*.localdomain',
+      '+.home.arpa', 'localhost.sec.qq.com', 'localhost.work.weixin.qq.com', 'time.*.com', 'time.*.org',
+      'ntp.*.org', '+.pool.ntp.org', '+.ntp.org.cn']) assert.ok(filter.includes(value), value);
     assert.equal(filter.filter(x => x === 'rule-set:SKULL_FakeIPFilter').length, 1);
     for (const mode of ['whitelist', 'rule']) {
       input.dns['fake-ip-filter-mode'] = mode;
@@ -465,8 +497,6 @@ for (const file of SCRIPTS) {
     assert.equal(out['sub-rules'].legacy[0], 'DOMAIN,legacy.example,' + alias.name);
     references(out);
   });
-}
-for (const file of SCRIPTS.slice(1)) {
   test(`${file}: NTP routing overrides foreign classification after AI protection`, () => {
     for (const name of ['direct-proxies', 'provider-only', 'mixed-provider']) {
       const c = execute(file, fixture(name));
@@ -486,13 +516,15 @@ for (const file of SCRIPTS.slice(1)) {
   });
   test(`${file}: NTP DNS uses domestic direct resolvers with real IP compatibility`, () => {
     const c = execute(file, fixture('provider-only'));
-    assert.deepEqual(c.dns['nameserver-policy']['+.pool.ntp.org'], [
+    assert.deepEqual(expandedPolicy(c)['+.pool.ntp.org'], [
       'https://dns.alidns.com/dns-query#DIRECT',
       'https://doh.pub/dns-query#DIRECT'
     ]);
     assert.ok(c.dns['fake-ip-filter'].includes('+.pool.ntp.org'));
     assert.ok(c.dns.nameserver.every(url => url.endsWith('#国外流量')));
   });
+}
+for (const file of SCRIPTS.slice(1)) {
   test(`${file}: only the inner TCP/443 Cloudflare probe follows 全球手动`, () => {
     const c = execute(file, fixture('provider-only'), {noFromEntries: true});
     const ipCheck = c.rules.indexOf('RULE-SET,SKULL_IPCheck,全球手动');
@@ -525,26 +557,24 @@ test('FlClash: client-owned settings are preserved without inventing defaults', 
   assert.ok(!clean.dns.nameserver.some(url => url.startsWith('system')));
   assert.deepEqual(clean.dns['nameserver-policy']['rule-set:SKULL_Lan'], ['system']);
 });
-test('Clash Verge Rev / FlClash: defaults agree except FlClash NTP and inner IP probe routes', () => {
+test('Clash Verge Rev / FlClash: defaults agree except FlClash inner IP probe routes', () => {
   for (const name of ['direct-proxies', 'provider-only', 'mixed-provider']) {
     const a = execute(SCRIPTS[0], fixture(name));
     const b = execute(SCRIPTS[1], fixture(name), {noFromEntries: true});
     assert.deepEqual(a['proxy-groups'], b['proxy-groups']);
     const flClashOnly = new Set([
-      'DOMAIN-SUFFIX,pool.ntp.org,DIRECT',
-      'AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT',
       FLCLASH_TRACE + ',全球手动', FLCLASH_TRACE + ',REJECT'
     ]);
     assert.deepEqual(a.rules, b.rules.filter(rule => !flClashOnly.has(rule)));
-    const {SKULL_GeminiLocal, SKULL_CoreProxy, ...sharedProviders} = a['rule-providers'];
+    const {SKULL_GeminiLocal, SKULL_CoreProxy, SKULL_NtpLocal, ...sharedProviders} = a['rule-providers'];
     assert.deepEqual(sharedProviders, b['rule-providers']);
     assert.deepEqual(SKULL_GeminiLocal.payload, a.rules.filter(rule => rule.startsWith('DOMAIN-SUFFIX,') &&
       rule.endsWith(',Gemini / NotebookLM')).map(rule => '+.' + rule.split(',')[1]));
     assert.deepEqual(SKULL_CoreProxy.payload, ['+.today.ai']);
+    assert.deepEqual(SKULL_NtpLocal.payload, ['+.pool.ntp.org']);
     assert.ok(Object.keys(b.dns['nameserver-policy']).every(key => key.startsWith('rule-set:') || key.startsWith('+.')));
     const desktop = expandedPolicy(a);
-    const {'+.pool.ntp.org': ntp, ...sharedPolicy} = b.dns['nameserver-policy'];
-    assert.ok(ntp);
+    const sharedPolicy = b.dns['nameserver-policy'];
     assert.deepEqual(desktop, sharedPolicy);
     assert.deepEqual(Object.keys(desktop), Object.keys(sharedPolicy));
     assert.deepEqual(a.dns['fake-ip-filter'], b.dns['fake-ip-filter']);

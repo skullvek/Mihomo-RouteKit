@@ -1,5 +1,5 @@
 // Clash Verge Rev 全局扩展脚本
-// Version: 2026.12.20-r1
+// Version: 2026.12.21-r1
 // 生成自 src/routekit.js.in；维护者请使用 scripts/sync-scripts.js。
 // 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；地区聚合（自动测速 + 手动节点，按订阅实际地区动态出现）。
 // 用法：订阅 -> 全局扩展脚本（Script）
@@ -494,12 +494,13 @@ function main(config, profileName) {
     "size-limit": RULESET_SIZE_LIMIT
   });
 
-  const ipProvider = (file) => ({
+  const ipProvider = (file, payload) => ({
     type: "http",
     behavior: "ipcidr",
     format: "mrs",
     path: `./ruleset/skull/ip-${file}`,
     url: IP_BASE + file,
+    ...(payload ? { payload } : {}),
     interval: RULE_INTERVAL,
     proxy: RULESET_DOWNLOAD_PROXY,
     "size-limit": RULESET_SIZE_LIMIT
@@ -629,6 +630,7 @@ function main(config, profileName) {
     "ai.google.dev", "generativelanguage.googleapis.com", "gemini.google.com", "gemini.google"
   ];
   const CRITICAL_PROXY_SUFFIXES = ["today.ai"];
+  const NTP_SUFFIXES = ["pool.ntp.org"];
 
   // ---------- 5. Rule Providers ----------
   const inlineSuffixes = (domains) => ({
@@ -657,7 +659,7 @@ function main(config, profileName) {
     SKULL_FakeIPFilter: customDomainProvider("fake-ip-filter.list"),
 
     SKULL_Lan: domainProvider("private.mrs", ["localhost", "+.lan", "+.local", "+.home.arpa"]),
-    SKULL_China: domainProvider("cn.mrs"),
+    SKULL_China: domainProvider("cn.mrs", ["+.cn", "+.xn--fiqs8s"]),
     SKULL_Foreign: domainProvider("geolocation-!cn.mrs"),
 
     SKULL_OpenAI: domainProvider("openai.mrs", ["+.openai.com", "+.chatgpt.com"]),
@@ -665,6 +667,7 @@ function main(config, profileName) {
     SKULL_Gemini: domainProvider("google-gemini.mrs"),
     SKULL_GeminiLocal: inlineSuffixes(GEMINI_SUFFIXES),
     SKULL_CoreProxy: inlineSuffixes(CRITICAL_PROXY_SUFFIXES),
+    SKULL_NtpLocal: inlineSuffixes(NTP_SUFFIXES),
 
     SKULL_Google: domainProvider("google.mrs"),
     SKULL_GitHub: domainProvider("github.mrs"),
@@ -692,7 +695,11 @@ function main(config, profileName) {
     SKULL_Riot: domainProvider("riot.mrs"),
     SKULL_Xbox: domainProvider("xbox.mrs"),
 
-    SKULL_LanIP: ipProvider("private.mrs"),
+    SKULL_LanIP: ipProvider("private.mrs", [
+      "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+      "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16",
+      "224.0.0.0/4", "240.0.0.0/4", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8"
+    ]),
     SKULL_ChinaIP: ipProvider("cn.mrs"),
     SKULL_GoogleIP: ipProvider("google.mrs"),
     SKULL_TelegramIP: ipProvider("telegram.mrs"),
@@ -1209,17 +1216,18 @@ function main(config, profileName) {
 
   // ---------- 6. 分流规则 ----------
   // 内核会跳过不支持 UDP 的出站，紧随其后的同条件规则负责拒绝。
-  const requireProxy = (condition, group) => [`${condition},${group}`, `${condition},REJECT`];
-  // 优先级：LAN → 进程 → AI / 核心代理 → IP 检测 → 自定义直连/代理补丁 → 服务 → 中国域名 → 国外域名 → IP → MATCH
+  const requireProxy = (condition, group, params = "") => [`${condition},${group}${params}`, `${condition},REJECT${params}`];
+  // 优先级：LAN → 进程 → AI / 核心代理 → NTP → IP 检测 → 自定义直连/代理补丁 → 服务 → 中国域名 → 国外域名 → IP → MATCH
   // NotebookLM / Gemini 必须早于通用 Google。
   config.rules = [
-    // LAN
+    // LAN（私有网段前置，避免桌面端 WhatsApp 进程规则截走局域网纯 IP 通信）
     "RULE-SET,SKULL_Lan,DIRECT",
+    "RULE-SET,SKULL_LanIP,DIRECT,no-resolve",
 
     // WhatsApp 进程级接管：桌面端（find-process-mode: strict）连 P2P UDP 一起进组；
     // Android 客户端不匹配进程，由后面的 whatsapp 域名与 Meta 网段规则覆盖。
-    "PROCESS-NAME,WhatsApp.exe,WhatsApp",
-    "PROCESS-NAME,WhatsApp,WhatsApp",
+    ...requireProxy("PROCESS-NAME,WhatsApp.exe", "WhatsApp"),
+    ...requireProxy("PROCESS-NAME,WhatsApp", "WhatsApp"),
 
     // AI
     ...GEMINI_SUFFIXES.flatMap((domain) => requireProxy(`DOMAIN-SUFFIX,${domain}`, GEMINI_GROUP)),
@@ -1228,6 +1236,11 @@ function main(config, profileName) {
     ...requireProxy("RULE-SET,SKULL_Gemini", GEMINI_GROUP),
     ...requireProxy("RULE-SET,SKULL_ChinaAIInternational", CHINA_AI_INTERNATIONAL_GROUP),
     ...CRITICAL_PROXY_SUFFIXES.flatMap((domain) => requireProxy(`DOMAIN-SUFFIX,${domain}`, "国外流量")),
+
+    // 两端统一 NTP 校时直连；Fake-IP 排除只返回真实 IP，不决定出口。
+    // 域名规则覆盖 pool 及其子域名；仅 UDP/123 直连，兼容其他校时服务器与 IP 请求。
+    "DOMAIN-SUFFIX,pool.ntp.org,DIRECT",
+    "AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT",
 
     // 公网 IP 检测直接使用「全球手动」的当前节点，不经「国外流量」。
     ...requireProxy("RULE-SET,SKULL_IPCheck", "全球手动"),
@@ -1244,29 +1257,29 @@ function main(config, profileName) {
     "RULE-SET,SKULL_GamesDownloadCN,DIRECT",
 
     // 游戏平台先于 Microsoft 等通用服务匹配，避免 Xbox 被其提前接管。
-    "RULE-SET,SKULL_Steam,游戏平台",
-    "RULE-SET,SKULL_Epic,游戏平台",
-    "RULE-SET,SKULL_BattleNet,游戏平台",
-    "RULE-SET,SKULL_EA,游戏平台",
-    "RULE-SET,SKULL_Ubisoft,游戏平台",
-    "RULE-SET,SKULL_Riot,游戏平台",
-    "RULE-SET,SKULL_Xbox,游戏平台",
+    ...requireProxy("RULE-SET,SKULL_Steam", "游戏平台"),
+    ...requireProxy("RULE-SET,SKULL_Epic", "游戏平台"),
+    ...requireProxy("RULE-SET,SKULL_BattleNet", "游戏平台"),
+    ...requireProxy("RULE-SET,SKULL_EA", "游戏平台"),
+    ...requireProxy("RULE-SET,SKULL_Ubisoft", "游戏平台"),
+    ...requireProxy("RULE-SET,SKULL_Riot", "游戏平台"),
+    ...requireProxy("RULE-SET,SKULL_Xbox", "游戏平台"),
 
     // 常用国际服务
-    "RULE-SET,SKULL_YouTube,YouTube",
-    "RULE-SET,SKULL_Google,Google",
-    "RULE-SET,SKULL_GitHub,GitHub",
-    "RULE-SET,SKULL_Microsoft,Microsoft",
-    "RULE-SET,SKULL_Apple,Apple",
-    "RULE-SET,SKULL_Telegram,Telegram",
-    "RULE-SET,SKULL_WhatsApp,WhatsApp",
-    "RULE-SET,SKULL_X,X",
-    "RULE-SET,SKULL_Netflix,流媒体",
-    "RULE-SET,SKULL_Disney,流媒体",
-    "RULE-SET,SKULL_PrimeVideo,流媒体",
-    "RULE-SET,SKULL_HBO,流媒体",
-    "RULE-SET,SKULL_Spotify,流媒体",
-    "RULE-SET,SKULL_TikTok,流媒体",
+    ...requireProxy("RULE-SET,SKULL_YouTube", "YouTube"),
+    ...requireProxy("RULE-SET,SKULL_Google", "Google"),
+    ...requireProxy("RULE-SET,SKULL_GitHub", "GitHub"),
+    ...requireProxy("RULE-SET,SKULL_Microsoft", "Microsoft"),
+    ...requireProxy("RULE-SET,SKULL_Apple", "Apple"),
+    ...requireProxy("RULE-SET,SKULL_Telegram", "Telegram"),
+    ...requireProxy("RULE-SET,SKULL_WhatsApp", "WhatsApp"),
+    ...requireProxy("RULE-SET,SKULL_X", "X"),
+    ...requireProxy("RULE-SET,SKULL_Netflix", "流媒体"),
+    ...requireProxy("RULE-SET,SKULL_Disney", "流媒体"),
+    ...requireProxy("RULE-SET,SKULL_PrimeVideo", "流媒体"),
+    ...requireProxy("RULE-SET,SKULL_HBO", "流媒体"),
+    ...requireProxy("RULE-SET,SKULL_Spotify", "流媒体"),
+    ...requireProxy("RULE-SET,SKULL_TikTok", "流媒体"),
 
     // 中国大陆域名优先直连
     "RULE-SET,SKULL_China,DIRECT",
@@ -1275,12 +1288,11 @@ function main(config, profileName) {
     ...requireProxy("RULE-SET,SKULL_Foreign", "国外流量"),
 
     // IP 规则
-    "RULE-SET,SKULL_LanIP,DIRECT,no-resolve",
-    "RULE-SET,SKULL_GoogleIP,Google,no-resolve",
-    "RULE-SET,SKULL_TelegramIP,Telegram,no-resolve",
-    "RULE-SET,SKULL_XIP,X,no-resolve",
-    "RULE-SET,SKULL_NetflixIP,流媒体,no-resolve",
-    "RULE-SET,SKULL_MetaIP,WhatsApp,no-resolve",
+    ...requireProxy("RULE-SET,SKULL_GoogleIP", "Google", ",no-resolve"),
+    ...requireProxy("RULE-SET,SKULL_TelegramIP", "Telegram", ",no-resolve"),
+    ...requireProxy("RULE-SET,SKULL_XIP", "X", ",no-resolve"),
+    ...requireProxy("RULE-SET,SKULL_NetflixIP", "流媒体", ",no-resolve"),
+    ...requireProxy("RULE-SET,SKULL_MetaIP", "WhatsApp", ",no-resolve"),
 
     // 中国 IP 作为未知域名的最终国内兜底：允许触发 DNS 解析
     "RULE-SET,SKULL_ChinaIP,DIRECT",
@@ -1352,12 +1364,19 @@ function main(config, profileName) {
         ...inheritedFilter,
         "*.lan",
         "*.local",
+        "*.localdomain",
+        "+.home.arpa",
         "localhost.ptlogin2.qq.com",
+        "localhost.sec.qq.com",
+        "localhost.work.weixin.qq.com",
         "time.*.com",
+        "time.*.org",
         "time.*.gov",
         "time.*.edu.cn",
         "ntp.*.com",
+        "ntp.*.org",
         "+.pool.ntp.org",
+        "+.ntp.org.cn",
         "+.msftconnecttest.com",
         "+.msftncsi.com"
       ])
@@ -1386,9 +1405,10 @@ function main(config, profileName) {
       [dnsRuleSet("SKULL_Gemini", "RULE-sET")]: proxyDns(GEMINI_GROUP),
       [dnsRuleSet("SKULL_ChinaAIInternational", "RULE-sEt")]: proxyDns(CHINA_AI_INTERNATIONAL_GROUP),
       [dnsRuleSet("SKULL_CoreProxy", "RULE-seT")]: proxyDns("国外流量"),
-      [dnsRuleSet("SKULL_IPCheck", "RULE-set")]: proxyDns("全球手动"),
-      [dnsRuleSet("SKULL_CustomDirect", "RULe-SET")]: [...DOMESTIC_DNS],
-      [dnsRuleSet("SKULL_CustomProxy", "RULe-SEt")]: proxyDns("国外流量"),
+      [dnsRuleSet("SKULL_NtpLocal", "RULE-set")]: [...DOMESTIC_DNS],
+      [dnsRuleSet("SKULL_IPCheck", "RULe-SET")]: proxyDns("全球手动"),
+      [dnsRuleSet("SKULL_CustomDirect", "RULe-SEt")]: [...DOMESTIC_DNS],
+      [dnsRuleSet("SKULL_CustomProxy", "RULe-SeT")]: proxyDns("国外流量"),
       [dnsRuleSet("SKULL_China")]: [...DOMESTIC_DNS],
       [dnsRuleSet("SKULL_AppleCN")]: [...DOMESTIC_DNS],
       [dnsRuleSet("SKULL_MicrosoftCN")]: [...DOMESTIC_DNS],

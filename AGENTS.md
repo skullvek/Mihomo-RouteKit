@@ -10,7 +10,7 @@
 
 脚本保留订阅里的 `proxies` / `proxy-providers`，**重建**主策略组、主分流规则和整段 DNS，并合并本项目的 Rule Providers。保留 `sub-rules` 并解析其出站依赖。因此换机场通常不用改脚本。
 
-有节点或 provider 时，两端均生成 **18 个固定主策略组 + 每个已确认有节点的地区 2 组**（可见聚合组 + 隐藏 `url-test`，清单未知时保留全部地区）。Clash Verge Rev / FlClash 分别生成 **69 / 73 条主规则**、**45 / 43 个项目规则集**及完整 `dns` 段。两端共用 38 个 `@meta` 上游 `.mrs`、3 个 Raw 补丁和 2 个内置规则集。桌面端另有 2 个本地 DNS 规则集。
+有节点或 provider 时，两端均生成 **18 个固定主策略组 + 每个已确认有节点的地区 2 组**（可见聚合组 + 隐藏 `url-test`，清单未知时保留全部地区）。Clash Verge Rev / FlClash 分别生成 **99 / 101 条主规则**、**46 / 43 个项目规则集**及完整 `dns` 段。两端共用 38 个 `@meta` 上游 `.mrs`、3 个 Raw 补丁和 2 个内置规则集。桌面端另有 3 个本地 DNS 规则集。
 
 ## 2. 目录地图
 
@@ -56,8 +56,8 @@
 
    `default-selected` 是字符串成员名；`select` 组没有它就从选项第一项开始。改动默认值时必须在 `tests/validate.js` 的 `core design contracts` 里加断言。
 5. **规则顺序固定**（UDP 遇到不支持 UDP 的出站会继续匹配）：
-   LAN → 2 条 `PROCESS-NAME`（WhatsApp，进程查找有效时）→ NotebookLM/Gemini 固定后缀 → OpenAI/Claude/Gemini → `SKULL_ChinaAIInternational` → 本地核心代理后缀 →（仅 FlClash）`pool.ntp.org` 与 UDP/123、Cloudflare `INNER` 探针 → `SKULL_IPCheck` → `SKULL_CustomDirect` → `SKULL_CustomProxy` → `apple@cn` / `microsoft@cn` / 国内游戏与下载 CDN → 7 个游戏平台 → 10 个服务组 → `cn` → `geolocation-!cn` → 6 条 IP（`no-resolve`）→ China IP → `MATCH,漏网之鱼`。
-   AI、本地核心代理后缀、IP 检测、代理补丁及 `geolocation-!cn` 每条路由后紧接同条件 `REJECT`；末尾仍保留 `MATCH,REJECT`。不要改变普通服务组可选 `DIRECT` 的契约。改顺序前先核对重叠域名。
+   LAN（域名 + 私有 IP `no-resolve`）→ 2 条 `PROCESS-NAME`（WhatsApp，进程查找有效时）→ NotebookLM/Gemini 固定后缀 → OpenAI/Claude/Gemini → `SKULL_ChinaAIInternational` → 本地核心代理后缀 → `pool.ntp.org` 与 UDP/123（两端）→（仅 FlClash）Cloudflare `INNER` 探针 → `SKULL_IPCheck` → `SKULL_CustomDirect` → `SKULL_CustomProxy` → `apple@cn` / `microsoft@cn` / 国内游戏与下载 CDN → 7 个游戏平台 → 10 个服务组 → `cn` → `geolocation-!cn` → 5 条服务 IP（`no-resolve`）→ China IP → `MATCH,漏网之鱼`。
+   WhatsApp 进程、AI、本地核心代理后缀、IP 检测、代理补丁、游戏平台、14 条国际服务域名、5 条服务 IP（`no-resolve`）及 `geolocation-!cn` 每条路由后紧接同条件 `REJECT`；末尾仍保留 `MATCH,REJECT`。不要改变普通服务组可选 `DIRECT` 的契约。改顺序前先核对重叠域名。
 6. **DNS 结构**：fake-ip `198.18.0.1/16` + `blacklist`（只继承订阅中同为 blacklist 的 filter）；国内域名/自定义直连走国内 DoH `#DIRECT`；默认与境外走 Cloudflare/Google DoH `#国外流量`；AI 域名、本地核心代理后缀、IP 检测的 `nameserver-policy` 与业务规则共用对应出口（IP 检测走 `#全球手动`）。`direct-nameserver` 与 `proxy-server-nameserver` 使用国内 DoH，节点域名单独解析防止循环。`direct-nameserver-follow-policy: true`，直连拨号也遵守明确 policy；未命中 policy 时回落 `direct-nameserver`。
 7. **`rules/*.list` 只写域名**：`+.example.com` 匹配主域与全部子域，裸域名精确匹配。不写 `DOMAIN-SUFFIX,`、策略名或 `payload:`。CI 会校验格式、重复行、直连/代理冲突，并拒绝把共享父域整体代理（如 `mchost.guru`、`aliyuncs.com`）。
 8. **provider/判环语义**：provider 先对原名/原 YAML 类型过滤，再应用 override；只有可完整枚举且过滤/改名语义可靠的 inline payload 可裁剪，HTTP/file payload 仅 fallback。正则匹配为 true/false/未知，未知不得用于删地区或认定循环。显式组成员不应用 `filter`，仅应用排除式与 AdapterType 类型；保留引用与有效执行图分离，纯组拓扑环仍须切断。`default-selected` 是偏好。畸形 `use` 必须规范化、告警，空组用 REJECT，不能只避开 JS 异常。
@@ -71,12 +71,12 @@
 
 | 项 | Clash Verge Rev | FlClash |
 | --- | --- | --- |
-| DNS 策略 | `rule-set:` 前缀分层使用大小写，保持 CVR 排序后 LAN、AI、IP 检测及补丁的优先级。固定后缀使用 `SKULL_GeminiLocal` 和 `SKULL_CoreProxy` | 小写前缀和后缀键，保留原顺序 |
+| DNS 策略 | `rule-set:` 前缀分层使用大小写，保持 CVR 排序后 LAN、AI、NTP、IP 检测及补丁的优先级。固定后缀使用 `SKULL_GeminiLocal`、`SKULL_CoreProxy` 和 `SKULL_NtpLocal` | 小写前缀和后缀键，保留原顺序 |
 | `tun` | 只补缺失项，不强制开启 | 不写 |
 | `mode` / `unified-delay` | 写入，但客户端可回写 | 不写 |
 | `tcp-concurrent` / `find-process-mode` | `true` / `strict` | 不写 |
 | `profile.store-selected` | `true` | 不写（FlClash 自管） |
-| 系统校时 | 不追加专门规则 | `pool.ntp.org`（含国内 DoH policy）及 UDP/123 直连 |
+| 系统校时 | `pool.ntp.org`（含国内 DoH `SKULL_NtpLocal` policy）及 UDP/123 直连 | `pool.ntp.org`（含国内 DoH policy）及 UDP/123 直连 |
 | 内置出口 IP | 使用共享精确主机清单 | 额外匹配 `www.cloudflare.com` 的 `INNER` TCP/443 至 `全球手动`，接同条件 `REJECT`；不改普通访问和 DNS |
 
 ## 4. 改一个功能要动哪些文件

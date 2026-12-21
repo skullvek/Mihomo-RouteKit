@@ -51,17 +51,82 @@ function alignProxyFallbackPayload(output) {
   }
   return output;
 }
+// Reviewed behavior delta: offline fallbacks, LAN IP precedence, NTP parity, Fake-IP additions and service UDP guards.
+const CHINA_FALLBACK = ['+.cn', '+.xn--fiqs8s'];
+const LAN_IP_FALLBACK = [
+  '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8',
+  '169.254.0.0/16', '172.16.0.0/12', '192.168.0.0/16',
+  '224.0.0.0/4', '240.0.0.0/4', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8'
+];
+const NEW_GUARDED_CONDITIONS = new Set([
+  'PROCESS-NAME,WhatsApp.exe', 'PROCESS-NAME,WhatsApp',
+  'RULE-SET,SKULL_Steam', 'RULE-SET,SKULL_Epic', 'RULE-SET,SKULL_BattleNet',
+  'RULE-SET,SKULL_EA', 'RULE-SET,SKULL_Ubisoft', 'RULE-SET,SKULL_Riot', 'RULE-SET,SKULL_Xbox',
+  'RULE-SET,SKULL_YouTube', 'RULE-SET,SKULL_Google', 'RULE-SET,SKULL_GitHub',
+  'RULE-SET,SKULL_Microsoft', 'RULE-SET,SKULL_Apple', 'RULE-SET,SKULL_Telegram',
+  'RULE-SET,SKULL_WhatsApp', 'RULE-SET,SKULL_X', 'RULE-SET,SKULL_Netflix',
+  'RULE-SET,SKULL_Disney', 'RULE-SET,SKULL_PrimeVideo', 'RULE-SET,SKULL_HBO',
+  'RULE-SET,SKULL_Spotify', 'RULE-SET,SKULL_TikTok',
+  'RULE-SET,SKULL_GoogleIP', 'RULE-SET,SKULL_TelegramIP', 'RULE-SET,SKULL_XIP',
+  'RULE-SET,SKULL_NetflixIP', 'RULE-SET,SKULL_MetaIP'
+]);
+const OLD_FAKE_IP_TAIL = [
+  '*.lan', '*.local', 'localhost.ptlogin2.qq.com', 'time.*.com', 'time.*.gov',
+  'time.*.edu.cn', 'ntp.*.com', '+.pool.ntp.org', '+.msftconnecttest.com', '+.msftncsi.com'
+];
+const NEW_FAKE_IP_TAIL = [
+  '*.lan', '*.local', '*.localdomain', '+.home.arpa',
+  'localhost.ptlogin2.qq.com', 'localhost.sec.qq.com', 'localhost.work.weixin.qq.com',
+  'time.*.com', 'time.*.org', 'time.*.gov', 'time.*.edu.cn',
+  'ntp.*.com', 'ntp.*.org', '+.pool.ntp.org', '+.ntp.org.cn',
+  '+.msftconnecttest.com', '+.msftncsi.com'
+];
+function withFallback(provider, payload) {
+  if (!provider || provider.payload) return provider;
+  const {type, behavior, format, path, url, interval, proxy, 'size-limit': sizeLimit} = provider;
+  return {type, behavior, format, path, url, payload, interval, proxy, 'size-limit': sizeLimit};
+}
 function expectedCompat(output, file) {
   if (!output || typeof output !== 'object') return output;
   alignPseudoPattern(output);
   alignAiInternationalPayload(output);
   alignProxyFallbackPayload(output);
   if (!output.rules?.includes('RULE-SET,SKULL_CustomProxy,国外流量')) return output;
+  output['rule-providers'].SKULL_China = withFallback(output['rule-providers'].SKULL_China, CHINA_FALLBACK);
+  output['rule-providers'].SKULL_LanIP = withFallback(output['rule-providers'].SKULL_LanIP, LAN_IP_FALLBACK);
   const index = output.rules.indexOf('RULE-SET,SKULL_OpenAI,ChatGPT');
   assert.equal(output.rules[index - 1], 'DOMAIN-SUFFIX,generativelanguage.googleapis.com,REJECT');
   output.rules.splice(index, 0, ...additions.flatMap(host => [
     `DOMAIN-SUFFIX,${host},Gemini / NotebookLM`, `DOMAIN-SUFFIX,${host},REJECT`
   ]));
+  const lanIpRule = 'RULE-SET,SKULL_LanIP,DIRECT,no-resolve';
+  const lanIpIndex = output.rules.indexOf(lanIpRule);
+  assert.ok(lanIpIndex > 1 && output.rules[0] === 'RULE-SET,SKULL_Lan,DIRECT');
+  output.rules.splice(lanIpIndex, 1);
+  output.rules.splice(1, 0, lanIpRule);
+  if (file === SCRIPTS[0]) {
+    const ipCheckIndex = output.rules.indexOf('RULE-SET,SKULL_IPCheck,全球手动');
+    assert.ok(ipCheckIndex > 0);
+    output.rules.splice(ipCheckIndex, 0,
+      'DOMAIN-SUFFIX,pool.ntp.org,DIRECT',
+      'AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT'
+    );
+  }
+  let newGuards = 0;
+  output.rules = output.rules.flatMap(rule => {
+    const noResolve = rule.endsWith(',no-resolve');
+    const withoutParams = noResolve ? rule.slice(0, -',no-resolve'.length) : rule;
+    const comma = withoutParams.lastIndexOf(',');
+    if (comma < 0) return [rule];
+    const condition = withoutParams.slice(0, comma);
+    if (!NEW_GUARDED_CONDITIONS.has(condition)) return [rule];
+    newGuards += 1;
+    return [rule, `${condition},REJECT${noResolve ? ',no-resolve' : ''}`];
+  });
+  assert.equal(newGuards, NEW_GUARDED_CONDITIONS.size, 'expected exact count of newly guarded rules');
+  const fakeIp = output.dns['fake-ip-filter'];
+  assert.deepEqual(fakeIp.slice(-OLD_FAKE_IP_TAIL.length), OLD_FAKE_IP_TAIL);
+  output.dns['fake-ip-filter'] = [...new Set([...fakeIp.slice(0, -OLD_FAKE_IP_TAIL.length), ...NEW_FAKE_IP_TAIL])];
   for (const group of output['proxy-groups']) {
     if (generatedGroups.has(group.name) && group['exclude-type'] === 'Direct|Pass|Compatible') {
       group['exclude-type'] = 'Direct|Pass|Compatible|Reject|RejectDrop|PassRule|Dns|Rematch';
@@ -78,7 +143,7 @@ function expectedCompat(output, file) {
   }
   output['rule-providers'] = Object.fromEntries(Object.entries(output['rule-providers']).flatMap(entry =>
     entry[0] === 'SKULL_Gemini' ? [entry, ['SKULL_GeminiLocal', inline(gemini)],
-      ['SKULL_CoreProxy', inline(['+.today.ai'])]] : [entry]));
+      ['SKULL_CoreProxy', inline(['+.today.ai'])], ['SKULL_NtpLocal', inline(['+.pool.ntp.org'])]] : [entry]));
   const remaining = {...policy};
   for (const key of gemini.slice(0, -additions.length)) {
     assert.deepEqual(remaining[key], servers);
@@ -92,15 +157,16 @@ function expectedCompat(output, file) {
     ['RULE-sET:SKULL_Gemini', 'rule-set:SKULL_Gemini'],
     ['RULE-sEt:SKULL_ChinaAIInternational', 'rule-set:SKULL_ChinaAIInternational'],
     ['RULE-seT:SKULL_CoreProxy', '+.today.ai'],
-    ['RULE-set:SKULL_IPCheck', 'rule-set:SKULL_IPCheck'],
-    ['RULe-SET:SKULL_CustomDirect', 'rule-set:SKULL_CustomDirect'],
-    ['RULe-SEt:SKULL_CustomProxy', 'rule-set:SKULL_CustomProxy']
+    ['RULE-set:SKULL_NtpLocal', 'ntp'],
+    ['RULe-SET:SKULL_IPCheck', 'rule-set:SKULL_IPCheck'],
+    ['RULe-SEt:SKULL_CustomDirect', 'rule-set:SKULL_CustomDirect'],
+    ['RULe-SeT:SKULL_CustomProxy', 'rule-set:SKULL_CustomProxy']
   ];
   const expected = {};
   for (const [key, old] of tiers) {
-    expected[key] = old ? remaining[old] : servers;
+    expected[key] = old === 'ntp' ? [...remaining['rule-set:SKULL_China']] : old ? remaining[old] : servers;
     assert.ok(expected[key], key);
-    if (old) delete remaining[old];
+    if (old && old !== 'ntp') delete remaining[old];
   }
   output.dns['nameserver-policy'] = {...expected, ...remaining};
   return output;

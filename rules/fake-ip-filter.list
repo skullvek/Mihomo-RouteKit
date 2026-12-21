@@ -1,5 +1,9 @@
 # Domain/text: additional compatibility exclusions; does not change traffic routing.
 # Static LAN/NTP foundations stay in both scripts even if this file cannot be fetched.
++.home.arpa
 +.pool.ntp.org
++.ntp.org.cn
 +.msftconnecttest.com
 +.msftncsi.com
+localhost.sec.qq.com
+localhost.work.weixin.qq.com

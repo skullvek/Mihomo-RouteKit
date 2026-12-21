@@ -69,8 +69,12 @@ async function sendSocksUDP(port, host, dstPort, check) {
     control.write(Buffer.from([5, 3, 0, 1, 0, 0, 0, 0, 0, 0]));
     const reply = await readBytes(control, 10);
     assert.deepEqual(reply.subarray(0, 4), Buffer.from([5, 0, 0, 1]));
-    const domain = Buffer.from(host);
-    const packet = Buffer.concat([Buffer.from([0, 0, 0, 3, domain.length]), domain, Buffer.from([dstPort >> 8, dstPort & 255, 1])]);
+    const packet = net.isIPv4(host)
+      ? Buffer.concat([Buffer.from([0, 0, 0, 1, ...host.split('.').map(Number)]), Buffer.from([dstPort >> 8, dstPort & 255, 1])])
+      : (() => {
+          const domain = Buffer.from(host);
+          return Buffer.concat([Buffer.from([0, 0, 0, 3, domain.length]), domain, Buffer.from([dstPort >> 8, dstPort & 255, 1])]);
+        })();
     const udp = await bindUDP(sockets);
     await new Promise((resolve, reject) => {
       udp.send(packet, reply.readUInt16BE(8), '127.0.0.1', error => error ? reject(error) : resolve());
@@ -122,7 +126,7 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
   const cnAIDns = 'dns.ai-cn.example';
   out['rule-providers'].SKULL_ChinaAIInternational?.payload.push(aiHost, aiDns);
   const sets = {
-    SKULL_Google: ['probe.ai.google.dev', '+.gemini.google.com', '+.gemini.google'],
+    SKULL_Google: ['probe.ai.google.dev', 'google-udp.example', '+.gemini.google.com', '+.gemini.google'],
     SKULL_Microsoft: ['xboxlive.com'], SKULL_Xbox: ['xboxlive.com'],
     SKULL_China: ['+.today.ai', '+.larksuite.com', 'dns.probe.ai.google.dev', ipCheck, ipCheckDns,
       otherHost, otherDns, aiHost, aiDns, cnAI, cnAIDns, 'chat.qwen.ai', 'ip.cn', 'myip.ipip.net',
@@ -132,7 +136,7 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
   if (checkInnerTrace) sets.SKULL_Foreign.push(traceHost);
   for (const [name, domains] of Object.entries(sets)) fs.writeFileSync(out['rule-providers'][name].path, domains.join('\n') + '\n');
   fs.writeFileSync(out['rule-providers'].SKULL_ChinaIP.path, '127.0.0.2/32\n');
-  for (const name of ['SKULL_Lan', 'SKULL_CustomDirect', 'SKULL_CustomProxy', 'SKULL_OpenAI', 'SKULL_Claude', 'SKULL_Gemini']) {
+  for (const name of ['SKULL_Lan', 'SKULL_LanIP', 'SKULL_CustomDirect', 'SKULL_CustomProxy', 'SKULL_OpenAI', 'SKULL_Claude', 'SKULL_Gemini']) {
     out['rule-providers'][name] = {...output['rule-providers'][name],
       url: origin + '/' + name, path: path.join(directory, name + '.cache'), proxy: 'DIRECT'};
   }
@@ -148,8 +152,10 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     ['claude.ai', /RuleSet\(SKULL_Claude\) using REJECT/],
     ['overseas.example', /RuleSet\(SKULL_Foreign\) using REJECT/],
     ['probe.ai.google.dev', /DomainSuffix\(ai\.google\.dev\) using .*RouteMarker/],
+    ['google-udp.example', /RuleSet\(SKULL_Google\) using REJECT/],
     ['gemini.google.com', /DomainSuffix\(gemini\.google\.com\) using .*RouteMarker/],
     ['gemini.google', /DomainSuffix\(gemini\.google\) using .*RouteMarker/],
+    ['0.pool.ntp.org', /DomainSuffix\(pool\.ntp\.org\) using DIRECT/],
     ['xboxlive.com', /RuleSet\(SKULL_Xbox\) using 游戏平台\[DIRECT\]/],
     ['wise.com', /RuleSet\(SKULL_CustomDirect\) using DIRECT/],
     ['16688.store', /RuleSet\(SKULL_CustomDirect\) using DIRECT/],
@@ -162,6 +168,7 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
   ];
   out.hosts = Object.fromEntries([...probes.map(([host]) => host), 'next.example', 'new-proxy.example', 'fresh.today.ai', 'after-refresh.16688.store', 'after-refresh.qoder.com'].map(host => [host, '127.0.0.1']));
   out.hosts['overseas.example'] = '127.0.0.2'; // Would otherwise hit the synthetic ChinaIP direct rule.
+  out.hosts['google-udp.example'] = '127.0.0.2'; // Would otherwise fall through to synthetic ChinaIP direct.
   if (checkInnerTrace) {
     assert.ok(out.rules.includes(FLCLASH_TRACE + ',全球手动'));
     out.rules = out.rules.map(rule => rule.startsWith(FLCLASH_TRACE + ',')
@@ -224,6 +231,7 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
       assert.equal(proxies[aiGroup].now, '全球手动');
       assert.match(log, /initial rule provider SKULL_CustomDirect error/i);
       assert.match(log, /initial rule provider SKULL_Lan error/i);
+      assert.match(log, /initial rule provider SKULL_LanIP error/i);
       assert.match(log, /initial rule provider SKULL_CustomProxy error/i);
       assert.match(log, /initial rule provider SKULL_OpenAI error/i);
       assert.match(log, /initial rule provider SKULL_Claude error/i);
@@ -234,7 +242,7 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     for (const [host, result] of [['dns.probe.ai.google.dev', 4], ['dns.today.ai', 3], ['dns.larksuite.com', 3],
       ['dns.wise.com', 2], ['dns.router.lan', 5], [ipCheckDns, 6], [otherDns, 2], [aiDns, 7], [cnAIDns, 2],
       ['chat.qwen.ai', 7], ['ip.cn', 6], ['myip.ipip.net', 6], ['dns.gemini.google.com', 4], ['dns.gemini.google', 4],
-      [localGemini, 5], [overlap, 8]]) {
+      ['0.pool.ntp.org', 2], [localGemini, 5], [overlap, 8]]) {
       await eventually('DNS ' + host, child, () => log, async () => {
         assert.deepEqual(await resolver.resolve4(host), ['127.0.0.' + result]);
       });
@@ -243,6 +251,7 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
       assert.match(log.split('\n').filter(line => line.includes(host + ':' + dstPort)).join('\n'), evidence);
     }));
     for (const [host, evidence] of probes) await checkRoute(host, evidence);
+    await checkRoute('127.0.0.1', /RuleSet\(SKULL_LanIP\) using DIRECT/);
     const select = (group, name) => request(endpoint + '/proxies/' + encodeURIComponent(group), {
       method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name})
     });
@@ -327,7 +336,10 @@ async function fakeIpRuntime(script, directory, origin, tools) {
     const resolver = new Resolver({timeout: 500, tries: 1});
     resolver.setServers(['127.0.0.1:' + dnsPort]);
     for (const [host, expected] of [['fresh.example', /^198\.18\./],
-      ['gateway.lan', '127.0.0.12'], ['node.airport.example', '127.0.0.12'],
+      ['gateway.lan', '127.0.0.12'], ['nas.home.arpa', '127.0.0.12'], ['host.localdomain', '127.0.0.12'],
+      ['localhost.sec.qq.com', '127.0.0.12'], ['localhost.work.weixin.qq.com', '127.0.0.12'],
+      ['cn.ntp.org.cn', '127.0.0.12'], ['time.test.org', '127.0.0.12'], ['ntp.test.org', '127.0.0.12'],
+      ['node.airport.example', '127.0.0.12'],
       ['provider-bypass.example', '127.0.0.12'], ['not-provider-bypass.example', /^198\.18\./]]) {
       await eventually('Fake-IP ' + host, child, () => log, async () => {
         const addresses = await resolver.resolve4(host);

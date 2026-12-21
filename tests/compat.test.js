@@ -52,7 +52,32 @@ regression(SCRIPTS[0], 'DNS precedence survives host mapping sort', run => {
   }
 }, /local\.ai\.google\.dev: \+\.ai\.google\.dev/);
 
+regression(SCRIPTS[0], 'NTP direct routing and sorted DNS policy match FlClash', run => {
+  const {rules, dns, 'rule-providers': providers} = run(fixture('direct-proxies'));
+  assert.ok(rules.includes('DOMAIN-SUFFIX,pool.ntp.org,DIRECT'), 'CVR NTP domain rule');
+  assert.ok(rules.includes('AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT'), 'CVR NTP UDP/123 rule');
+  const policy = dns['nameserver-policy'];
+  for (const keys of [Object.keys(policy).sort(), Object.keys(policy)]) {
+    const key = keys.find(entry => {
+      const match = /^rule-set:(.+)$/i.exec(entry);
+      const patterns = match ? match[1].split(',').flatMap(name => providers[name]?.payload || []) : entry.split(',');
+      return patterns.some(pattern => matchesDomain('0.pool.ntp.org', pattern));
+    });
+    const servers = key === undefined ? dns.nameserver : policy[key];
+    assert.ok(servers.length && servers.every(server => server.endsWith('#DIRECT')), `0.pool.ntp.org: ${key}`);
+  }
+}, /CVR NTP domain rule/);
+
 for (const file of SCRIPTS) {
+  regression(file, 'service rules guard unsupported UDP, LAN IP precedes WhatsApp process, and China/LAN IP keep offline fallbacks', run => {
+    const {rules, 'rule-providers': providers} = run(fixture('direct-proxies'));
+    assert.equal(rules.indexOf('RULE-SET,SKULL_Lan,DIRECT') + 1, rules.indexOf('RULE-SET,SKULL_LanIP,DIRECT,no-resolve'), 'LAN IP precedes process rules');
+    assert.ok(rules.indexOf('RULE-SET,SKULL_LanIP,DIRECT,no-resolve') < rules.indexOf('PROCESS-NAME,WhatsApp.exe,WhatsApp'), 'LAN IP precedes WhatsApp process');
+    assert.equal(rules[rules.indexOf('RULE-SET,SKULL_Google,Google') + 1], 'RULE-SET,SKULL_Google,REJECT', 'Google UDP guard');
+    assert.equal(rules[rules.indexOf('RULE-SET,SKULL_GoogleIP,Google,no-resolve') + 1], 'RULE-SET,SKULL_GoogleIP,REJECT,no-resolve', 'Google IP UDP guard');
+    assert.deepEqual(providers.SKULL_China.payload, ['+.cn', '+.xn--fiqs8s'], 'China offline fallback');
+    assert.ok(providers.SKULL_LanIP.payload?.includes('192.168.0.0/16'), 'LAN IP offline fallback');
+  }, /LAN IP precedes process rules/);
   regression(file, 'bounded diagnostics retain a configuration and the total count', run => {
     const proxies = Array.from({length: 1000}, (_, i) => node(`诊断-${i}`, {'dialer-proxy': '自动选择'}));
     const messages = [];

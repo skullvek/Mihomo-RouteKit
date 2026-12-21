@@ -46,16 +46,16 @@ function contracts(config, input) {
   assert.ok(config.dns.nameserver.every(s => s.endsWith('#国外流量')));
   assert.ok(config.dns['proxy-server-nameserver'].every(s => s.endsWith('#DIRECT')));
   if (host === 'cvr') {
-    // The sorted host boundary must retain these ten precedence layers, including aliases.
+    // The sorted host boundary must retain these eleven precedence layers, including aliases.
     const keys = Object.keys(config.dns['nameserver-policy']);
-    assert.deepEqual(keys.slice(0, 10).map(k => k.split(':')[0]), [
+    assert.deepEqual(keys.slice(0, 11).map(k => k.split(':')[0]), [
       'RULE-SET', 'RULE-SEt', 'RULE-SeT', 'RULE-Set', 'RULE-sET', 'RULE-sEt',
-      'RULE-seT', 'RULE-set', 'RULe-SET', 'RULe-SEt'
+      'RULE-seT', 'RULE-set', 'RULe-SET', 'RULe-SEt', 'RULe-SeT'
     ]);
-    assert.deepEqual(keys.slice(0, 10), [...keys.slice(0, 10)].sort());
+    assert.deepEqual(keys.slice(0, 11), [...keys.slice(0, 11)].sort());
     assert.ok(keys.every(k => /^rule-set:/i.test(k)), 'no bare-domain key before LAN');
     for (const key of keys) assert.ok(config['rule-providers'][key.slice(key.indexOf(':') + 1)], key);
-    for (const suffix of ['GeminiLocal', 'CoreProxy']) {
+    for (const suffix of ['GeminiLocal', 'CoreProxy', 'NtpLocal']) {
       const key = keys.find(k => k.endsWith('SKULL_' + suffix));
       const provider = config['rule-providers'][key.slice(key.indexOf(':') + 1)];
       assert.equal(provider.type, 'inline');
@@ -70,6 +70,7 @@ function contracts(config, input) {
     }
     assert.ok(!config['rule-providers'].SKULL_GeminiLocal);
     assert.ok(!config['rule-providers'].SKULL_CoreProxy);
+    assert.ok(!config['rule-providers'].SKULL_NtpLocal);
     assert.equal(Object.keys(config.dns['nameserver-policy'])[0], 'rule-set:SKULL_Lan');
   }
 }
@@ -84,7 +85,7 @@ function prepare() {
   if (host === 'cvr') {
     const collision = clone(base);
     collision['rule-providers'] = {};
-    for (const suffix of ['Lan', 'GeminiLocal', 'CoreProxy', 'IPCheck']) {
+    for (const suffix of ['Lan', 'GeminiLocal', 'CoreProxy', 'NtpLocal', 'IPCheck']) {
       collision['rule-providers']['SKULL_' + suffix] = {
         type: 'inline', behavior: 'domain', format: 'text', payload: ['old-' + suffix.toLowerCase() + '.example']
       };
@@ -139,8 +140,9 @@ function routing(bundle) {
       const host = suffix.toLowerCase() + '.example';
       overlay(suffix, host);
       add(host, target, {ip_lookups: 0});
-      if (['OpenAI', 'Claude', 'Gemini', 'CustomProxy', 'Foreign'].includes(suffix)) {
-        add(host, 'REJECT', {skip: target});
+      if (['OpenAI', 'Claude', 'Gemini', 'CustomProxy', 'Foreign',
+        'Steam', 'YouTube', 'Google', 'GitHub', 'WhatsApp', 'Netflix'].includes(suffix)) {
+        add(host, 'REJECT', {skip: target, network: 'udp'});
       }
     }
   }
@@ -176,6 +178,12 @@ function routing(bundle) {
   add('www.cloudflare.com.example', '漏网之鱼', {kind: 'inner', port: 443});
   add('unknown.example', 'WhatsApp', {process: 'WhatsApp.exe'});
   add('unknown.example', 'WhatsApp', {process: 'WhatsApp'});
+  add('unknown.example', 'REJECT', {process: 'WhatsApp.exe', skip: 'WhatsApp', network: 'udp'});
+  add('', 'DIRECT', {ip: '192.168.1.1', ip_lookups: 0});
+  add('', 'DIRECT', {ip: '192.168.1.1', process: 'WhatsApp.exe', ip_lookups: 0});
+  add('', 'REJECT', {ip: ips.GoogleIP, skip: 'Google', network: 'udp', ip_lookups: 0});
+  add('', 'REJECT', {ip: ips.MetaIP, skip: 'WhatsApp', network: 'udp', ip_lookups: 0});
+  add('fallback-only.cn', 'DIRECT');
   add('quiet.example', '漏网之鱼', {resolve: ips.GoogleIP, ip_lookups: 1});
   add('china-ip.example', 'DIRECT', {resolve: ips.ChinaIP, ip_lookups: 1});
   add('unknown.example', '漏网之鱼');
