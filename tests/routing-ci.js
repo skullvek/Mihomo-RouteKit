@@ -242,7 +242,7 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     for (const [host, result] of [['dns.probe.ai.google.dev', 4], ['dns.today.ai', 3], ['dns.larksuite.com', 3],
       ['dns.wise.com', 2], ['dns.router.lan', 5], [ipCheckDns, 6], [otherDns, 2], [aiDns, 7], [cnAIDns, 2],
       ['chat.qwen.ai', 7], ['ip.cn', 6], ['myip.ipip.net', 6], ['dns.gemini.google.com', 4], ['dns.gemini.google', 4],
-      ['0.pool.ntp.org', 2], [localGemini, 5], [overlap, 8]]) {
+      ['dns.pool.ntp.org', 2], [localGemini, 5], [overlap, 8]]) {
       await eventually('DNS ' + host, child, () => log, async () => {
         assert.deepEqual(await resolver.resolve4(host), ['127.0.0.' + result]);
       });
