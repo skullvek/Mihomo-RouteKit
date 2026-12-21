@@ -11,7 +11,7 @@ const {spawn} = require('node:child_process');
 const {once} = require('node:events');
 const {SCRIPTS, execute, fixture} = require('./helpers');
 const {cases, node} = require('./repair-cases');
-const {routingRuntime, fakeIpRuntime} = require('./routing-ci');
+const {routingRuntime, fakeIpRuntime, offlineFallbackRuntime} = require('./routing-ci');
 const {healthRuntime} = require('./health-ci');
 const compatCases = require('./compat-cases');
 const binary = path.resolve(process.argv[2] || '');
@@ -201,7 +201,7 @@ async function main() {
   let remoteNodes = [node('香港备用')];
   let directAvailable = false;
   const server = http.createServer((req, res) => {
-    if (['/SKULL_Lan', '/SKULL_LanIP', '/SKULL_CustomDirect', '/SKULL_CustomProxy', '/SKULL_OpenAI', '/SKULL_Claude', '/SKULL_Gemini'].includes(req.url)) {
+    if (['/SKULL_Lan', '/SKULL_LanIP', '/SKULL_China', '/SKULL_CustomDirect', '/SKULL_CustomProxy', '/SKULL_OpenAI', '/SKULL_Claude', '/SKULL_Gemini'].includes(req.url)) {
       const available = (req.url === '/SKULL_CustomDirect' || req.url === '/SKULL_CustomProxy') && directAvailable;
       res.writeHead(available ? 200 : 404, {'Content-Type': 'text/plain'});
       res.end(!available ? 'unavailable\n' : req.url === '/SKULL_CustomProxy'
@@ -251,6 +251,10 @@ async function main() {
       fs.mkdirSync(fakeIp);
       await fakeIpRuntime(script, fakeIp, origin, tools);
       console.log(`${script}: Fake-IP stays enabled and honors local, inherited and provider exclusions`);
+      const offline = path.join(artifacts, index + '-offline');
+      fs.mkdirSync(offline);
+      await offlineFallbackRuntime(script, offline, origin, tools);
+      console.log(`${script}: offline SKULL_LanIP CIDR and SKULL_China .cn fallbacks passed`);
       const health = path.join(artifacts, index + '-health');
       fs.mkdirSync(health);
       await healthRuntime(script, health, origin, tools);

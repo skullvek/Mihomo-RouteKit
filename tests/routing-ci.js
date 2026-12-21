@@ -136,7 +136,7 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
   if (checkInnerTrace) sets.SKULL_Foreign.push(traceHost);
   for (const [name, domains] of Object.entries(sets)) fs.writeFileSync(out['rule-providers'][name].path, domains.join('\n') + '\n');
   fs.writeFileSync(out['rule-providers'].SKULL_ChinaIP.path, '127.0.0.2/32\n');
-  for (const name of ['SKULL_Lan', 'SKULL_LanIP', 'SKULL_CustomDirect', 'SKULL_CustomProxy', 'SKULL_OpenAI', 'SKULL_Claude', 'SKULL_Gemini']) {
+  for (const name of ['SKULL_Lan', 'SKULL_CustomDirect', 'SKULL_CustomProxy', 'SKULL_OpenAI', 'SKULL_Claude', 'SKULL_Gemini']) {
     out['rule-providers'][name] = {...output['rule-providers'][name],
       url: origin + '/' + name, path: path.join(directory, name + '.cache'), proxy: 'DIRECT'};
   }
@@ -231,7 +231,6 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
       assert.equal(proxies[aiGroup].now, '全球手动');
       assert.match(log, /initial rule provider SKULL_CustomDirect error/i);
       assert.match(log, /initial rule provider SKULL_Lan error/i);
-      assert.match(log, /initial rule provider SKULL_LanIP error/i);
       assert.match(log, /initial rule provider SKULL_CustomProxy error/i);
       assert.match(log, /initial rule provider SKULL_OpenAI error/i);
       assert.match(log, /initial rule provider SKULL_Claude error/i);
@@ -251,7 +250,6 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
       assert.match(log.split('\n').filter(line => line.includes(host + ':' + dstPort)).join('\n'), evidence);
     }));
     for (const [host, evidence] of probes) await checkRoute(host, evidence);
-    await checkRoute('127.0.0.1', /RuleSet\(SKULL_LanIP\) using DIRECT/);
     const select = (group, name) => request(endpoint + '/proxies/' + encodeURIComponent(group), {
       method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name})
     });
@@ -355,4 +353,78 @@ async function fakeIpRuntime(script, directory, origin, tools) {
   }
 }
 
-module.exports = {routingRuntime, fakeIpRuntime};
+async function offlineFallbackRuntime(script, directory, origin, tools) {
+  const {binary, fullConfig, reservePort, eventually, stop} = tools;
+  const output = execute(script, {proxies: [node('NoUDP', {server: '127.0.0.1', port: 1, udp: false})]});
+  const out = fullConfig(output, directory, origin);
+  const controller = await reservePort();
+  const inbound = await reservePort();
+  const dnsPort = await reservePort();
+  out.mode = 'rule';
+  out['external-controller'] = '127.0.0.1:' + controller;
+  out['mixed-port'] = inbound;
+  for (const name of ['SKULL_LanIP', 'SKULL_China']) {
+    out['rule-providers'][name] = {...output['rule-providers'][name],
+      url: origin + '/' + name, path: path.join(directory, name + '.cache'), proxy: 'DIRECT'};
+  }
+  const sockets = [];
+  let child;
+  let closed;
+  let log = '';
+  try {
+    const sink = await bindUDP(sockets);
+    const dstPort = sink.address().port;
+    const [domestic, foreign] = await Promise.all([2, 3].map(n => dnsResponder(n, sockets)));
+    if (script === SCRIPTS[0]) {
+      out.dns['nameserver-policy'] = Object.fromEntries(Object.entries(out.dns['nameserver-policy'])
+        .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+    }
+    for (const [key, upstreams] of Object.entries(out.dns['nameserver-policy'])) {
+      out.dns['nameserver-policy'][key] = [upstreams[0].endsWith('#DIRECT') ? domestic : foreign];
+    }
+    Object.assign(out.dns, {listen: '127.0.0.1:' + dnsPort, 'enhanced-mode': 'redir-host', 'respect-rules': false,
+      nameserver: [foreign], 'default-nameserver': [domestic], 'direct-nameserver': [domestic],
+      'proxy-server-nameserver': [domestic]});
+    for (const group of out['proxy-groups']) {
+      group.type = 'select';
+      for (const key of ['url', 'interval', 'tolerance', 'timeout', 'lazy']) delete group[key];
+      if (group.name === '全球手动' || group.name === '自动选择') {
+        delete group['exclude-type'];
+        delete group['include-all'];
+        group.proxies = ['NoUDP'];
+      }
+    }
+    const configPath = path.join(directory, 'offline.json');
+    fs.writeFileSync(configPath, JSON.stringify(out, null, 2));
+    child = spawn(binary, ['-d', directory, '-f', configPath], {stdio: ['ignore', 'pipe', 'pipe']});
+    child.stdout.on('data', data => { log += data; });
+    child.stderr.on('data', data => { log += data; });
+    closed = once(child, 'close');
+    await eventually('offline fallback providers failed over', child, () => log, () => {
+      assert.match(log, /initial rule provider SKULL_LanIP error/i);
+      assert.match(log, /initial rule provider SKULL_China error/i);
+    });
+    const resolver = new Resolver({timeout: 500, tries: 1});
+    resolver.setServers(['127.0.0.1:' + dnsPort]);
+    for (const [host, expected] of [
+      ['offline-fallback.cn', '127.0.0.2'],
+      ['offline-fallback.xn--fiqs8s', '127.0.0.2'],
+      ['ip.cn', '127.0.0.3'],
+      ['offline-fallback.example', '127.0.0.3']
+    ]) {
+      await eventually('offline DNS ' + host, child, () => log, async () => {
+        assert.deepEqual(await resolver.resolve4(host), [expected]);
+      });
+    }
+    await sendSocksUDP(inbound, '127.0.0.1', dstPort, () => eventually('offline SKULL_LanIP UDP', child, () => log, () => {
+      assert.match(log.split('\n').filter(line => line.includes('127.0.0.1:' + dstPort)).join('\n'),
+        /RuleSet\(SKULL_LanIP\) using DIRECT/);
+    }));
+  } finally {
+    if (child) await stop(child, closed);
+    for (const socket of sockets) socket.close();
+    fs.writeFileSync(path.join(directory, 'offline.log'), log);
+  }
+}
+
+module.exports = {routingRuntime, fakeIpRuntime, offlineFallbackRuntime};
