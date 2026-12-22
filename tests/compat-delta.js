@@ -137,7 +137,7 @@ function expectedCompat(output, file) {
   providers.SKULL_Claude.payload = [
     '+.anthropic.com', '+.claude.ai', '+.claude.com', '+.claudeusercontent.com', '+.claude.app'
   ];
-  providers.SKULL_CustomDirect.payload.push('+.shanghaidisneyresort.com');
+  providers.SKULL_CustomDirect.payload.push('+.shanghaidisneyresort.com', '+.qianwenaiapi.com');
   providers.SKULL_GitHub = withFallback(providers.SKULL_GitHub, [
     'github.com', 'www.github.com', 'api.github.com', 'codeload.github.com',
     'objects.githubusercontent.com', 'raw.githubusercontent.com', 'avatars.githubusercontent.com',

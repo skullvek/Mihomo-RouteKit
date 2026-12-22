@@ -213,7 +213,8 @@ for (const file of SCRIPTS) {
     ]);
     const list = require('node:fs').readFileSync(require('node:path').join(__dirname, '../rules/direct.list'), 'utf8').split(/\r?\n/);
     const fallback = providers.SKULL_CustomDirect.payload;
-    for (const domain of ['+.wise.com', '+.transferwise.com', '+.wise.us', '+.wise.jobs', '+.wi.se', '+.16688.store']) assert.ok(fallback.includes(domain));
+    for (const domain of ['+.wise.com', '+.transferwise.com', '+.wise.us', '+.wise.jobs', '+.wi.se', '+.16688.store',
+      '+.shanghaidisneyresort.com', '+.qianwenaiapi.com']) assert.ok(fallback.includes(domain), domain);
     for (const domain of fallback) assert.ok(list.includes(domain), domain);
   });
   test(`${file}: critical proxy suffix and cached-free routing agree with DNS`, () => {
@@ -765,7 +766,10 @@ test('international patches cover overseas services without capturing domestic s
   for (const host of ['1drv.ms', 'www.oracle.com']) {
     assert.ok(matchesHost(host, proxy) && !matchesHost(host, direct), host);
   }
-  const mustBeDirect = ['shanghaidisneyresort.com', 'wise.com', 'api.wise.com', 'transferwise.com', 'wise.us', 'wise.jobs', 'wi.se'];
+  const mustBeDirect = ['shanghaidisneyresort.com', 'wise.com', 'api.wise.com', 'transferwise.com', 'wise.us', 'wise.jobs', 'wi.se',
+    // Qwen AI platform: absent from upstream cn, so without this patch it falls to ChinaIP and foreign DoH.
+    'qianwenaiapi.com', 'cn-beijing.maas.qianwenaiapi.com', 'maas.qianwenaiapi.com',
+    'token-plan.maas.qianwenaiapi.com', 'ap-southeast-1.maas.qianwenaiapi.com', 'us-east-1.maas.qianwenaiapi.com'];
   for (const host of mustBeDirect) {
     assert.ok(matchesHost(host, direct), host + ': direct exception must bypass the proxy');
     assert.ok(!matchesHost(host, proxy), host + ': direct exception must not be captured by the proxy patch');

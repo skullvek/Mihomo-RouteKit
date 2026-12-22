@@ -4,7 +4,7 @@
 // @client flclash
 // FlClash 扩展脚本（Android / Windows / macOS / Linux）
 // @endclient
-// Version: 2026.12.21-r2
+// Version: 2026.12.22-r1
 // 生成自 src/routekit.js.in；维护者请使用 scripts/sync-scripts.js。
 // 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；地区聚合（自动测速 + 手动节点，按订阅实际地区动态出现）。
 // @client cvr
@@ -686,7 +686,7 @@ function main(config) {
     // 无缓存且下载失败时保留必须直连的域名；规则文件仍由内核正常更新。
     SKULL_CustomDirect: customDomainProvider("direct.list", [
       "+.wise.com", "+.transferwise.com", "+.wise.us", "+.wise.jobs", "+.wi.se", "+.16688.store",
-      "+.shanghaidisneyresort.com"
+      "+.shanghaidisneyresort.com", "+.qianwenaiapi.com"
     ]),
     // 随脚本发布的代理补丁快照：无有效缓存且下载失败时仍可纠正已知误判。
     // 此 payload 不是在线列表的并集；有效缓存/下载按 Mihomo 语义替换它。

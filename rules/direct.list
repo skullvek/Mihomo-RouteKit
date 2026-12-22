@@ -32,3 +32,7 @@
 
 # Shanghai Disney Resort: local site, not an international streaming service.
 +.shanghaidisneyresort.com
+
+# 千问 AI 平台（阿里）：上游 cn 未收录，否则落到 ChinaIP 兜底并用境外 DoH 解析；直连实测 25–72 ms，比代理快。
+# 北京 / 通用 / Token Plan 以及新加坡 / 美国地域的入口都在本机直连。
++.qianwenaiapi.com
