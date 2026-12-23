@@ -243,25 +243,27 @@ function main(config) {
     eu: "🇪🇺|🇬🇧|🇩🇪|🇫🇷|🇳🇱|🇪🇸|🇮🇹|🇨🇭|🇸🇪|🇫🇮|🇳🇴|🇵🇱|🇮🇪|🇦🇹|🇧🇪|🇨🇿|🇩🇰|🇵🇹|🇬🇷|🇮🇸|🇱🇺|欧洲|歐洲|Europe|European|英国|英國|法国|法國|德国|德國|荷兰|荷蘭|西班牙|意大利|瑞士|瑞典|芬兰|挪威|Norway|波兰|爱尔兰|奥地利|比利时|捷克|丹麦|葡萄牙|希腊|冰岛|卢森堡|维也纳|布鲁塞尔|布拉格|哥本哈根|里斯本|雅典|雷克雅未克|London|Paris|Frankfurt|Amsterdam|Madrid|Milan|Zurich|Stockholm|Helsinki|Oslo|Warsaw|Dublin|Vienna|Brussels|Prague|Copenhagen|Lisbon|Athens|Reykjavik|(?:^|[^A-Za-z｜|])(?:EU|UK|GB|GBR|DE|DEU|FR|FRA|NL|NLD|ES|ESP|IT|ITA|CH|CHE|SE|SWE|FI|FIN|NOR|PL|POL|IE|IRL|AT|AUT|BE|BEL|CZ|CZE|DK|DNK|PT|PRT|GR|GRC)(?:[0-9]|[^A-Za-z]|$)"
   };
 
-  // 地区优先级同时定义“全球手动”排序和地区组互斥关系。
-  // 归属只看节点名第一个 ｜ / | 之前的部分：中转标签（“🇯🇵日本01｜HK｜…”）不参与判定；
-  // 同一段里命中多个地区（如“香港→美国”）时，仍只归入优先级最高的那个。
-  const REGION_KEYS = ["hk", "mo", "tw", "sg", "kr", "jp", "us", "eu"];
-
-  // 地区归属只看节点名第一个 ｜ / | 之前的部分：后面的中转标签（“🇯🇵日本01｜HK｜…”）
-  // 不参与判定，中转地不再把节点抢到别的地区；开头没有已知地区标识
-  // （含 🇧🇷 这类未收录国旗）的节点一律归「其他地区」。
-  // 两端使用同一套 QuickJS 安全的地区表达式，不依赖 Object.fromEntries。
+  // 顺序同时决定界面、手动排序、地区互斥与裁剪。末项收纳所有未识别地区。
+  const REGION_DEFS = [
+    { key: "hk", aggregate: "香港聚合", auto: "香港自动" },
+    { key: "mo", aggregate: "澳门聚合", auto: "澳门自动" },
+    { key: "tw", aggregate: "台湾聚合", auto: "台湾自动" },
+    { key: "sg", aggregate: "新加坡聚合", auto: "新加坡自动" },
+    { key: "kr", aggregate: "韩国聚合", auto: "韩国自动" },
+    { key: "jp", aggregate: "日本聚合", auto: "日本自动" },
+    { key: "us", aggregate: "美国聚合", auto: "美国自动" },
+    { key: "eu", aggregate: "欧洲聚合", auto: "欧洲自动" },
+    { key: "other", aggregate: "其他地区", auto: "其他自动" }
+  ];
+  const REGION_KEYS = REGION_DEFS.slice(0, -1).map((region) => region.key);
+  // 只识别首个 ｜ / | 之前的出口名，避免中转标签改变归属。
   const leadingPatterns = REGION_KEYS.map((key) => `^(?:[^｜|]*)(?:${REGION_PATTERN_BODY[key]})`);
-  const FILTER = {};
-  const REGION_EXCLUDE = {};
-  REGION_KEYS.forEach((key, index) => {
-    FILTER[key] = `(?i)(${leadingPatterns[index]})`;
-    REGION_EXCLUDE[key] = index === 0 ? EXCLUDE
+  REGION_DEFS.forEach((region, index) => {
+    region.filter = region.key === "other" ? "(?i)^.*$" : `(?i)(${leadingPatterns[index]})`;
+    region.exclude = index === 0 ? EXCLUDE
       : `(?i)(${PSEUDO_PATTERN_BODY}|${leadingPatterns.slice(0, index).join("|")})`;
   });
   const MANUAL_REGION_TESTS = leadingPatterns.map((pattern) => new RegExp(pattern, "i"));
-  const OTHER_EXCLUDE = `(?i)(${PSEUDO_PATTERN_BODY}|${leadingPatterns.join("|")})`;
   const PSEUDO_NODE_RE = new RegExp(`(?:${PSEUDO_PATTERN_BODY})`, "i");
 
   // ---------- 2.1 地区可用性 ----------
@@ -345,58 +347,31 @@ function main(config) {
 
   // 只有完整、可预测的 inline 清单可以证明某地区不存在。
   // HTTP/file payload 是 fallback，不代表稍后加载的远端/文件清单。
-  const collectKnownNodes = () => {
-    const names = [];
-    for (const proxy of asArray(config.proxies)) {
-      if (!isProxyCandidate(proxy) || typeof proxy.name !== "string" || !proxy.name) continue;
-      if (!PSEUDO_NODE_RE.test(proxy.name)) names.push(proxy.name);
-    }
-    let complete = true;
+  const REGION_AVAILABILITY = (() => {
+    if (providerNames.some((name) => providers[name].type !== "inline")) return null;
+    const ranks = new Set();
     for (const providerName of providerNames) {
       const provider = providers[providerName];
-      if (!provider || provider.type !== "inline" || !Array.isArray(provider.payload)) {
-        complete = false;
-        continue;
-      }
       const override = provider.override || {};
-      if (!predictableOverride(override)) {
-        complete = false;
-        continue;
-      }
+      if (!predictableOverride(override)) return null;
       for (const proxy of provider.payload) {
         if (!proxy || typeof proxy.name !== "string" || !proxy.name ||
-            typeof proxy.type !== "string" || !proxy.type) {
-          complete = false;
-          continue;
-        }
+            typeof proxy.type !== "string" || !proxy.type) return null;
         // 内核先过滤原始 name/type，再应用 override；地区归属才看最终名。
         const accepted = memberStatus(proxy, provider);
-        if (accepted === null) complete = false;
-        if (accepted !== true || !isProxyCandidate(proxy)) continue;
+        if (accepted === null) return null;
+        if (!accepted || !isProxyCandidate(proxy)) continue;
         const name = overriddenName(proxy, override);
-        if (!PSEUDO_NODE_RE.test(name)) names.push(name);
+        if (!PSEUDO_NODE_RE.test(name)) ranks.add(manualRegionRank(name));
+        if (ranks.size === REGION_DEFS.length) return ranks;
       }
     }
-    return { names, complete };
-  };
-
-  const REGION_AVAILABILITY = (() => {
-    const known = collectKnownNodes();
-    if (!known.complete) {
-      return { unknown: true, keys: REGION_KEYS.slice(), other: true };
+    for (const proxy of asArray(config.proxies)) {
+      if (!isProxyCandidate(proxy) || !proxy.name || PSEUDO_NODE_RE.test(proxy.name)) continue;
+      ranks.add(manualRegionRank(proxy.name));
+      if (ranks.size === REGION_DEFS.length) break;
     }
-    // names 已排除伪节点；首个匹配地区等价于 filter + 高优先级排除。
-    // 单次分类复用已编译表达式，不再逐地区重复扫描/构造组合正则。
-    const ranks = new Set();
-    for (const name of known.names) {
-      ranks.add(manualRegionRank(name));
-      if (ranks.size === REGION_KEYS.length + 1) break;
-    }
-    return {
-      unknown: false,
-      keys: REGION_KEYS.filter((key, index) => ranks.has(index)),
-      other: ranks.has(REGION_KEYS.length)
-    };
+    return ranks;
   })();
 
   // 欧洲与「其他地区」是多国混排的大区：这两个桶再按节点名开头的国旗做二级分组，
@@ -449,36 +424,30 @@ function main(config) {
   });
 
   const SPEED_TEST = { url: TEST_URL, interval: INTERVAL, tolerance: 80, lazy: true, "expected-status": 204 };
-  const regionAuto = (name, icon, filter, excludeFilter = EXCLUDE) => ({
-    name,
+  const regionAuto = ({ auto, key, filter, exclude }) => ({
+    name: auto,
     type: "url-test",
-    icon,
+    icon: ICON[key],
     // 底层地区测速组仅供地区聚合组调用，不在主界面显示。
     hidden: true,
     "include-all": true,
     "exclude-type": GROUP_EXCLUDE_TYPES,
     filter,
-    "exclude-filter": excludeFilter,
+    "exclude-filter": exclude,
     ...SPEED_TEST,
     "empty-fallback": "REJECT"
   });
 
   // 地区聚合组：首项为该地区自动测速，同时保留该地区全部节点供手动切换。
-  const regionAggregate = (
-    name,
-    autoName,
-    icon,
-    filter,
-    excludeFilter = EXCLUDE
-  ) => ({
-    name,
+  const regionAggregate = ({ aggregate, auto, key, filter, exclude }) => ({
+    name: aggregate,
     type: "select",
-    icon,
-    proxies: [autoName],
+    icon: ICON[key],
+    proxies: [auto],
     "include-all": true,
     "exclude-type": GROUP_EXCLUDE_TYPES,
     filter,
-    "exclude-filter": excludeFilter,
+    "exclude-filter": exclude,
     "empty-fallback": "REJECT"
   });
 
@@ -496,76 +465,37 @@ function main(config) {
   // 若代理暂时不可用，Mihomo 会继续使用本地已缓存的规则集；首次运行仍需至少一个可用代理节点。
   const RULESET_DOWNLOAD_PROXY = "国外流量";
 
-  const domainProvider = (file, payload) => ({
+  const httpProvider = (behavior, format, path, url, payload) => ({
     type: "http",
-    behavior: "domain",
-    format: "mrs",
-    path: `./ruleset/skull/${file}`,
-    url: DOMAIN_BASE + file,
+    behavior,
+    format,
+    path: `./ruleset/skull/${path}`,
+    url,
     ...(payload ? { payload } : {}),
     interval: RULE_INTERVAL,
     proxy: RULESET_DOWNLOAD_PROXY,
     "size-limit": RULESET_SIZE_LIMIT
   });
+  const domainProvider = (file, payload) => httpProvider("domain", "mrs", file, DOMAIN_BASE + file, payload);
+  const ipProvider = (file, payload) => httpProvider("ipcidr", "mrs", "ip-" + file, IP_BASE + file, payload);
 
-  // 自维护的小型域名补丁：domain/text 同时支持分流和 DNS rule-set 引用。
-  // 使用 Raw 地址避免 CDN 的分支缓存延迟；这三份补丁可独立热更新。
-  const CUSTOM_RULE_BASE =
-    "https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/rules/";
-  const customDomainProvider = (file, payload) => ({
-    type: "http",
-    behavior: "domain",
-    format: "text",
-    path: `./ruleset/skull/custom-${file}`,
-    url: CUSTOM_RULE_BASE + file,
-    ...(payload ? { payload } : {}),
-    interval: RULE_INTERVAL,
-    proxy: RULESET_DOWNLOAD_PROXY,
-    "size-limit": RULESET_SIZE_LIMIT
-  });
-
-  const ipProvider = (file, payload) => ({
-    type: "http",
-    behavior: "ipcidr",
-    format: "mrs",
-    path: `./ruleset/skull/ip-${file}`,
-    url: IP_BASE + file,
-    ...(payload ? { payload } : {}),
-    interval: RULE_INTERVAL,
-    proxy: RULESET_DOWNLOAD_PROXY,
-    "size-limit": RULESET_SIZE_LIMIT
-  });
+  // Raw 补丁支持独立热更新。
+  const CUSTOM_RULE_BASE = "https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/rules/";
+  const customDomainProvider = (file, payload) => {
+    const prefix = "custom-";
+    return httpProvider("domain", "text", prefix + file, CUSTOM_RULE_BASE + file, payload);
+  };
 
   // ---------- 4. 策略组 ----------
-  // 地区描述表：顺序即主界面顺序，也是 AI / 服务组 / 国外流量 的选项来源。
-  // 只有订阅里真的存在节点的地区才进入 ACTIVE_REGIONS（判定见 2.1）。
-  const REGION_DEFS = [
-    { key: "hk", aggregate: "香港聚合", auto: "香港自动", icon: ICON.hk, filter: FILTER.hk, exclude: REGION_EXCLUDE.hk },
-    { key: "mo", aggregate: "澳门聚合", auto: "澳门自动", icon: ICON.mo, filter: FILTER.mo, exclude: REGION_EXCLUDE.mo },
-    { key: "tw", aggregate: "台湾聚合", auto: "台湾自动", icon: ICON.tw, filter: FILTER.tw, exclude: REGION_EXCLUDE.tw },
-    { key: "sg", aggregate: "新加坡聚合", auto: "新加坡自动", icon: ICON.sg, filter: FILTER.sg, exclude: REGION_EXCLUDE.sg },
-    { key: "kr", aggregate: "韩国聚合", auto: "韩国自动", icon: ICON.kr, filter: FILTER.kr, exclude: REGION_EXCLUDE.kr },
-    { key: "jp", aggregate: "日本聚合", auto: "日本自动", icon: ICON.jp, filter: FILTER.jp, exclude: REGION_EXCLUDE.jp },
-    { key: "us", aggregate: "美国聚合", auto: "美国自动", icon: ICON.us, filter: FILTER.us, exclude: REGION_EXCLUDE.us },
-    { key: "eu", aggregate: "欧洲聚合", auto: "欧洲自动", icon: ICON.eu, filter: FILTER.eu, exclude: REGION_EXCLUDE.eu },
-    { key: "other", aggregate: "其他地区", auto: "其他自动", icon: ICON.other, filter: "(?i)^.*$", exclude: OTHER_EXCLUDE }
-  ];
-
-  const regionEnabled = (region) =>
-    region.key === "other"
-      ? REGION_AVAILABILITY.other
-      : REGION_AVAILABILITY.keys.indexOf(region.key) >= 0;
-
-  const ACTIVE_REGIONS = REGION_DEFS.filter(regionEnabled);
+  const ACTIVE_REGIONS = REGION_AVAILABILITY === null ? REGION_DEFS
+    : REGION_DEFS.filter((region, rank) => REGION_AVAILABILITY.has(rank));
   const REGION_GROUPS = ACTIVE_REGIONS.map((region) => region.aggregate);
 
-  if (!REGION_AVAILABILITY.unknown) {
-    const skippedRegions = REGION_DEFS.filter((region) => !regionEnabled(region));
-    if (skippedRegions.length > 0) {
-      note(
-        `订阅里没有这些地区的节点，已跳过对应策略组：${skippedRegions.map((region) => region.aggregate).join("、")}；当前保留：${REGION_GROUPS.join("、") || "无"}`
-      );
-    }
+  if (ACTIVE_REGIONS.length < REGION_DEFS.length) {
+    const skippedRegions = REGION_DEFS.filter((region, rank) => !REGION_AVAILABILITY.has(rank));
+    note(
+      `订阅里没有这些地区的节点，已跳过对应策略组：${skippedRegions.map((region) => region.aggregate).join("、")}；当前保留：${REGION_GROUPS.join("、") || "无"}`
+    );
   }
 
   // AI 和国外流量同样只提供代理选项，服务组另允许显式选 DIRECT。
@@ -644,14 +574,8 @@ function main(config) {
 
     // 4. 地区聚合：聚合组 = 地区自动测速 + 该地区全部节点
     //    只有订阅里存在节点的地区才建组，空地区不再占用主界面。
-    ...ACTIVE_REGIONS.map((region) =>
-      regionAggregate(region.aggregate, region.auto, region.icon, region.filter, region.exclude)
-    ),
-
-    // 5. 地区自动测速子组
-    ...ACTIVE_REGIONS.map((region) =>
-      regionAuto(region.auto, region.icon, region.filter, region.exclude)
-    )
+    ...ACTIVE_REGIONS.map(regionAggregate),
+    ...ACTIVE_REGIONS.map(regionAuto)
   ];
 
   // 固定后缀同时保护业务路由和 DNS，无需规则缓存或下载。
@@ -1300,12 +1224,21 @@ function main(config) {
       groupMembers.set(name, members);
       return members;
     };
-    const reaches = (name, target, seen = new Set()) => {
+    // 只缓存已经走到终点的单向节点链。含组或重复节点的路径逐次检查，保留判环顺序。
+    // 后续修复只会把出边切到 REJECT，已确认终止的链不会形成新环。
+    const terminalNodes = new Set();
+    const reaches = (name, target) => {
+      const seen = new Set();
       const pending = [name];
+      let linear = true;
       while (pending.length) {
         const current = pending.pop();
         if (current === target) return true;
-        if (!current || builtins.has(current) || seen.has(current)) continue;
+        if (!current || builtins.has(current) || terminalNodes.has(current)) continue;
+        if (seen.has(current)) {
+          linear = false;
+          continue;
+        }
         seen.add(current);
         const entry = dialerNodes.get(current);
         if (entry) {
@@ -1314,14 +1247,19 @@ function main(config) {
         }
         const members = getGroupMembers(current);
         if (!members) continue;
+        linear = false;
         if (members.has(target)) return true;
         for (const member of members) if (!seen.has(member)) pending.push(member);
+      }
+      if (linear) {
+        terminalNodes.add(target);
+        for (const id of seen) terminalNodes.add(id);
       }
       return false;
     };
     for (const [id, { proxy, owner }] of dialerNodes) {
       const target = graphTarget(owner);
-      if (target && reaches(target, id)) {
+      if (target && !terminalNodes.has(id) && reaches(target, id)) {
         report("拨号循环", `节点「${proxy.name}」经「${target}」形成循环，已将 dialer-proxy 替换为 REJECT`);
         owner["dialer-proxy"] = "REJECT";
       }

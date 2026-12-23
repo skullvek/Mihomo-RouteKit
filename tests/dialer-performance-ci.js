@@ -14,12 +14,23 @@ const {expectedCompat, expectedDiagnostics} = require('./compat-delta');
 assert.ok(process.env.CI, 'Dialer graph performance audit runs in cloud CI only');
 const BASELINE = '16fd53a04868df9c35facd87f8074195dc1da664';
 const COUNT = 1000;
+const CHAIN_LENGTH = 500;
 const labels = ['香港', '澳门', '台湾', '新加坡', '韩国', '日本', '美国', '🇩🇪德国', '🇧🇷巴西'];
 const nodes = count => Array.from({length: count}, (_, i) => node(`${labels[i % labels.length]}-${i}｜HK｜线路`));
 
 function terminalDialer(count) {
   const proxies = nodes(count);
   proxies[0]['dialer-proxy'] = 'DIRECT';
+  return {proxies};
+}
+function dialerChain(count, end) {
+  const proxies = nodes(count);
+  for (let i = 0; i < count - 1; i++) proxies[i]['dialer-proxy'] = proxies[i + 1].name;
+  if (end === 'cycle') proxies.at(-1)['dialer-proxy'] = proxies[2].name;
+  if (end === 'group') {
+    proxies.at(-1)['dialer-proxy'] = 'return-group';
+    return {proxies, 'proxy-groups': [{name: 'return-group', type: 'select', proxies: [proxies[2].name, 'DIRECT']}]};
+  }
   return {proxies};
 }
 function leafGroup(count) {
@@ -55,6 +66,7 @@ const providerOwners = {
 
 const workCases = [
   {label: 'terminal-1000', input: terminalDialer(COUNT), budget: {groupTests: 0, reachVisits: 0}},
+  {label: 'chain-' + CHAIN_LENGTH, input: dialerChain(CHAIN_LENGTH), budget: {groupTests: 0, reachVisits: 2 * CHAIN_LENGTH}},
   {label: 'shared-leaves-1000', input: leafGroup(COUNT), budget: {groupTests: COUNT, reachVisits: COUNT}},
   {label: 'direct-cycles-1000', input: denseCycles(COUNT), budget: {groupTests: COUNT, reachVisits: COUNT}}
 ];
@@ -68,6 +80,8 @@ const workloads = [
   {label: 'direct-cycles-10000', input: denseCycles(10000), large: true}
 ];
 const edgeCases = [
+  {label: 'chain-into-cycle', input: dialerChain(8, 'cycle')},
+  {label: 'chain-into-group-cycle', input: dialerChain(8, 'group')},
   {label: 'ordered-cycle-xy', input: orderedCycle(['x', 'y'])},
   {label: 'ordered-cycle-yx', input: orderedCycle(['y', 'x'])},
   {label: 'effective-provider-owners', input: providerOwners}

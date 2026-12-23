@@ -2,14 +2,17 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {execFileSync} = require('node:child_process');
-const {ROOT, SCRIPTS, execute, fixture} = require('./helpers');
+const {ROOT, SCRIPTS, execute, fixture, matchesDomain} = require('./helpers');
 const {node} = require('./repair-cases');
 
 // Run identical assertions on the shipping code and the candidate. Only the
 // specific old behavior is accepted as a failure, not a VM or fixture error.
 const BASELINE = '6b876fb424b9244cbfe647a6dcd37f161ee5f7dc';
-const oldSources = new Map(SCRIPTS.map(file => [file,
-  execFileSync('git', ['show', `${BASELINE}:${file}`], {cwd: ROOT, encoding: 'utf8'})]));
+function readBaseline(revision) {
+  return new Map(SCRIPTS.map(file => [file,
+    execFileSync('git', ['show', revision + ':' + file], {cwd: ROOT, encoding: 'utf8'})]));
+}
+const oldSources = readBaseline(BASELINE);
 function regression(file, name, check, oldFailure) {
   test(`${file}: ${name} (baseline fails)`, () => {
     assert.throws(() => check((input, options) => execute(file, input, {...options, source: oldSources.get(file)})), oldFailure);
@@ -17,15 +20,11 @@ function regression(file, name, check, oldFailure) {
   test(`${file}: ${name}`, () => check((input, options) => execute(file, input, options)));
 }
 
-const matchesDomain = (host, pattern) => pattern.startsWith('+.')
-  ? host === pattern.slice(2) || host.endsWith(pattern.slice(1))
-  : host === pattern;
-
-// Compare the same behavioral assertions against the last release and the candidate.
-const auditBaseline = 'ebf465aade507c84b527e7faf70ed4e9be6a4fa8';
+// Compare the same behavioral assertions against the r1 release and the candidate.
+const auditSources = readBaseline('ebf465aade507c84b527e7faf70ed4e9be6a4fa8');
 function auditRegression(file, name, check, failure) {
   test(`${file}: ${name} (r1 baseline fails)`, () => {
-    const source = execFileSync('git', ['show', `${auditBaseline}:${file}`], {cwd: ROOT, encoding: 'utf8'});
+    const source = auditSources.get(file);
     assert.throws(() => check(input => execute(file, input, {source})), failure);
   });
   test(`${file}: ${name}`, () => check(input => execute(file, input)));
