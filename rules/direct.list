@@ -2,7 +2,6 @@
 # Confirmed domestic services and corrections to upstream classifications.
 # Services that must never leave through the proxy (risk-control) also live here.
 +.chatglm.cn
-+.xingchiapi.com
 
 # 国内资讯站：geosite cn 未收录、geolocation-!cn 却收录，不补会被判成国外走代理。
 +.cnbeta.com
