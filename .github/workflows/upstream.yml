@@ -11,16 +11,16 @@ permissions:
 jobs:
   upstream:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.14'
-      - name: Check the published MRS URLs separately from synthetic regression tests
+      - name: Check the published MRS files and both clients' routes and DNS at one geosite revision
         run: python tests/upstream.py

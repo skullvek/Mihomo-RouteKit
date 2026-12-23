@@ -1,5 +1,5 @@
 // Clash Verge Rev 全局扩展脚本
-// Version: 2026.12.22-r1
+// Version: 2026.12.23-r1
 // 生成自 src/routekit.js.in；维护者请使用 scripts/sync-scripts.js。
 // 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；地区聚合（自动测速 + 手动节点，按订阅实际地区动态出现）。
 // 用法：订阅 -> 全局扩展脚本（Script）
@@ -477,10 +477,10 @@ function main(config, profileName) {
   const domainProvider = (file, payload) => httpProvider("domain", "mrs", file, DOMAIN_BASE + file, payload);
   const ipProvider = (file, payload) => httpProvider("ipcidr", "mrs", "ip-" + file, IP_BASE + file, payload);
 
-  // Raw 补丁支持独立热更新。
+  // Raw 补丁支持独立热更新。本次跨表迁移的两份清单用新路径隔离旧缓存。
   const CUSTOM_RULE_BASE = "https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/rules/";
   const customDomainProvider = (file, payload) => {
-    const prefix = "custom-";
+    const prefix = file === "fake-ip-filter.list" ? "custom-" : "custom-v2-";
     return httpProvider("domain", "text", prefix + file, CUSTOM_RULE_BASE + file, payload);
   };
 
@@ -500,15 +500,13 @@ function main(config, profileName) {
   const CHINA_AI_INTERNATIONAL_GROUP = "国产 AI 国际版";
   const GEMINI_GROUP = "Gemini / NotebookLM";
   const PROXY_OPTIONS = ["全球手动", "自动选择", ...REGION_GROUPS];
-  const proxyOnlySelect = (name, icon) => ({
-    ...select(name, icon, PROXY_OPTIONS),
+  const SERVICE_OPTIONS = [...PROXY_OPTIONS, "DIRECT"];
+  const withManualDefault = (name, icon, options) => ({
+    ...select(name, icon, options),
     "default-selected": "全球手动"
   });
-  const SERVICE_OPTIONS = [...PROXY_OPTIONS, "DIRECT"];
-  const serviceSelect = (name, icon, defaultSelected = "全球手动") => ({
-    ...select(name, icon, SERVICE_OPTIONS),
-    "default-selected": defaultSelected
-  });
+  const proxyOnlySelect = (name, icon) => withManualDefault(name, icon, PROXY_OPTIONS);
+  const serviceSelect = (name, icon) => withManualDefault(name, icon, SERVICE_OPTIONS);
 
   config["proxy-groups"] = [
     // 1. 基础策略
@@ -565,10 +563,9 @@ function main(config, profileName) {
     serviceSelect("流媒体", ICON.media),
     serviceSelect("Telegram", ICON.telegram),
     serviceSelect("WhatsApp", ICON.whatsapp),
-    // Microsoft / Apple / 游戏平台首次默认 DIRECT，其余七个服务组默认「全球手动」。
-    serviceSelect("Microsoft", ICON.microsoft, "DIRECT"),
-    serviceSelect("Apple", ICON.apple, "DIRECT"),
-    serviceSelect("游戏平台", ICON.games, "DIRECT"),
+    serviceSelect("Microsoft", ICON.microsoft),
+    serviceSelect("Apple", ICON.apple),
+    serviceSelect("游戏平台", ICON.games),
 
     // 4. 地区聚合：聚合组 = 地区自动测速 + 该地区全部节点
     //    只有订阅里存在节点的地区才建组，空地区不再占用主界面。
@@ -582,7 +579,7 @@ function main(config, profileName) {
     "ai.google.dev", "generativelanguage.googleapis.com", "gemini.google.com", "gemini.google"
   ];
   const CRITICAL_PROXY_SUFFIXES = ["today.ai"];
-  const NTP_SUFFIXES = ["pool.ntp.org"];
+  const NTP_SUFFIX = "cn.pool.ntp.org";
 
   // ---------- 5. Rule Providers ----------
   const inlineSuffixes = (domains) => ({
@@ -590,36 +587,236 @@ function main(config, profileName) {
     payload: domains.map((domain) => `+.${domain}`)
   });
   const customRuleProviders = {
-    // 无缓存且下载失败时保留必须直连的域名；规则文件仍由内核正常更新。
+    // 无有效缓存且下载失败时使用发布快照；有效缓存或下载会替换整个 payload。
     SKULL_CustomDirect: customDomainProvider("direct.list", [
-      "+.wise.com", "+.transferwise.com", "+.wise.us", "+.wise.jobs", "+.wi.se", "+.16688.store",
-      "+.shanghaidisneyresort.com", "+.qianwenaiapi.com"
+      "+.chatglm.cn", "+.cnbeta.com", "+.cnbetacdn.com", "+.mmstat.com", "+.tanx.com",
+      "+.gdtimg.com", "+.cnzz.com", "+.snssdk.com", "+.mijia.com", "+.mtdp.com", "+.2345.com",
+      "+.getui.com", "+.igexin.com", "+.antdigital.com", "ntp.aliyun.com", "ntp.tencent.com",
+      "+.ntp.org.cn", "cn.alibabacloud.com", "account-cn.alibabacloud.com", "+.cnpmjs.org",
+      "+.hpstore-china.com", "cn.eset.com", "cn.sc.com", "support-cn.samsung.com",
+      "cn-cdn1.skymansion.net", "licdn.cn.cdn20.com", "oemssl.cn.cdn.cloudflare.net",
+      "qualcomm.cn.cdn.cloudflare.net", "sectigochina.com.cdn.cloudflare.net", "google.cn",
+      "www.google.cn", "g.cn", "www.g.cn", "+.265.com", "+.gstatic.cn", "+.ggpht.cn",
+      "+.googlecnapps.cn", "+.gstaticcnapps.cn", "+.gkecnapps.cn", "+.gvt1-cn.com", "+.gvt2-cn.com",
+      "recaptcha-cn.net", "www.recaptcha-cn.net", "+.wise.com", "+.transferwise.com", "+.wise.us",
+      "+.wise.jobs", "+.wi.se", "+.16688.store", "+.shanghaidisneyresort.com", "qianwenaiapi.com",
+      "maas.qianwenaiapi.com", "cn-beijing.maas.qianwenaiapi.com",
+      "token-plan.maas.qianwenaiapi.com"
     ]),
-    // 随脚本发布的代理补丁快照：无有效缓存且下载失败时仍可纠正已知误判。
-    // 此 payload 不是在线列表的并集；有效缓存/下载按 Mihomo 语义替换它。
     SKULL_CustomProxy: customDomainProvider("proxy.list", [
-      "+.workbuddy.ai", "+.codebuddy.ai", "+.qoder.com", "+.qoder.sh",
-      "+.qwen.ai", "+.qwenlm.ai", "+.qwenlm.io", "+.z.ai",
-      "+.minimax.io", "+.moonshot.ai", "+.trae.ai", "+.traeapi.us",
+      "+.workbuddy.ai", "+.codebuddy.ai", "+.qoder.com", "+.qoder.sh", "+.qwen.ai", "+.qwenlm.ai",
+      "+.qwenlm.io", "+.z.ai", "+.minimax.io", "+.moonshot.ai", "+.trae.ai", "+.traeapi.us",
       "trae-api-sg.mchost.guru", "+.coze.com", "+.cozecdn.com", "+.larksuite.com",
-      "+.larksuitecdn.com", "+.larkoffice.com", "+.wps.com", "+.wpsoffice.com",
-      "+.voovmeeting.com", "+.klingai.com", "+.wetv.vip", "+.iq.com",
-      "+.bilibili.tv", "+.joox.com", "+.tiktokrow-cdn.com", "+.pikpakdrive.com",
-      "+.pikpak.me", "+.alibabacloud.com", "+.tencentcloud.com", "dashscope-intl.aliyuncs.com",
-      "dashscope-us.aliyuncs.com", "+.ap-southeast-1.maas.aliyuncs.com",
-      "+.ap-northeast-1.maas.aliyuncs.com", "+.today.ai", "+.antdigital.com"
+      "+.larksuitecdn.com", "+.larkoffice.com", "+.wps.com", "+.wpsoffice.com", "+.voovmeeting.com",
+      "+.klingai.com", "+.wetv.vip", "+.wetvinfo.com", "wetv.qq.com", "+.iq.com", "+.bilibili.tv",
+      "+.biliintl.com", "+.joox.com", "+.byteoversea.com", "+.byteoversea.net", "+.ibytedtos.com",
+      "+.ibyteimg.com", "+.capcut.com", "+.capcutcdn-us.com", "upos-hz-mirrorakam.akamaized.net",
+      "+.tiktokrow-cdn.com", "global.market.xiaomi.com", "+.pikpakdrive.com", "+.pikpak.me",
+      "+.aliexpress.com", "+.aliexpress.us", "+.aliexpress.ru", "+.aliexpress-media.com",
+      "+.ae-rus.net", "+.aedns.ru", "+.aeplatform.ru", "+.aestatic.net", "+.taobao.global",
+      "+.tmall.ru", "+.lazada.com", "+.trip.com", "+.ctrip.co.id", "+.ctrip.co.kr", "+.ctrip.co.th",
+      "+.ctrip.com.hk", "+.ctrip.my", "+.ctrip.sg", "+.ctripbuy.hk", "+.ak-p.tripcdn.com",
+      "+.ak-s-cw.tripcdn.com", "+.ak-s.tripcdn.com", "+.aw-d.tripcdn.com", "+.aw-p.tripcdn.com",
+      "+.aw-s.tripcdn.com", "alibabacloud.com", "www.alibabacloud.com", "account.alibabacloud.com",
+      "+.console.alibabacloud.com", "+.alibabacloud.co.in", "+.alibabacloud.com.au",
+      "+.alibabacloud.com.hk", "+.alibabacloud.com.my", "+.alibabacloud.com.sg",
+      "+.alibabacloud.com.tw", "+.alibabacloudsso.com", "+.alicloud.com", "+.tencentcloud.com",
+      "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com",
+      "+.ap-southeast-1.maas.aliyuncs.com", "+.ap-northeast-1.maas.aliyuncs.com",
+      "ap-southeast-1.maas.qianwenaiapi.com", "us-east-1.maas.qianwenaiapi.com", "+.today.ai",
+      "1drv.ms", "www.oracle.com", "bcc.hkg.baidubce.com", "cce.hkg.baidubce.com",
+      "ccr.hkg.baidubce.com", "cfs.hkg.baidubce.com", "eip.hkg.baidubce.com",
+      "console-intl.huaweicloud.com", "apiexplorer.developer.intl.huaweicloud.com",
+      "ecs.ae-ad-1.myhuaweicloud.com", "ecs.af-north-1.myhuaweicloud.com",
+      "ecs.af-south-1.myhuaweicloud.com", "ecs.ap-southeast-1.myhuaweicloud.com",
+      "ecs.ap-southeast-2.myhuaweicloud.com", "ecs.ap-southeast-3.myhuaweicloud.com",
+      "ecs.ap-southeast-4.myhuaweicloud.com", "ecs.ap-southeast-5.myhuaweicloud.com",
+      "ecs.eu-west-0.myhuaweicloud.com", "ecs.eu-west-101.myhuaweicloud.com",
+      "ecs.la-north-2.myhuaweicloud.com", "ecs.la-south-2.myhuaweicloud.com",
+      "ecs.me-east-1.myhuaweicloud.com", "ecs.my-kualalumpur-1.myhuaweicloud.com",
+      "ecs.na-mexico-1.myhuaweicloud.com", "ecs.ru-moscow-1.myhuaweicloud.com",
+      "ecs.sa-brazil-1.myhuaweicloud.com", "ecs.tr-west-1.myhuaweicloud.com",
+      "iam.ae-ad-1.myhuaweicloud.com", "iam.af-south-1.myhuaweicloud.com",
+      "iam.ap-southeast-1.myhuaweicloud.com", "iam.ap-southeast-2.myhuaweicloud.com",
+      "iam.ap-southeast-3.myhuaweicloud.com", "iam.ap-southeast-4.myhuaweicloud.com",
+      "iam.eu-west-0.myhuaweicloud.com", "iam.la-north-2.myhuaweicloud.com",
+      "iam.la-south-2.myhuaweicloud.com", "iam.me-east-1.myhuaweicloud.com",
+      "iam.my-kualalumpur-1.myhuaweicloud.com", "iam.na-mexico-1.myhuaweicloud.com",
+      "iam.ru-moscow-1.myhuaweicloud.com", "iam.sa-brazil-1.myhuaweicloud.com",
+      "iam.tr-west-1.myhuaweicloud.com", "+.obs.af-north-1.myhuaweicloud.com",
+      "+.obs.af-south-1.myhuaweicloud.com", "+.obs.ap-southeast-1.myhuaweicloud.com",
+      "+.obs.ap-southeast-2.myhuaweicloud.com", "+.obs.ap-southeast-3.myhuaweicloud.com",
+      "+.obs.ap-southeast-4.myhuaweicloud.com", "+.obs.ap-southeast-5.myhuaweicloud.com",
+      "+.obs.la-north-2.myhuaweicloud.com", "+.obs.la-south-2.myhuaweicloud.com",
+      "+.obs.me-east-1.myhuaweicloud.com", "+.obs.na-mexico-1.myhuaweicloud.com",
+      "+.obs.ru-northwest-2.myhuaweicloud.com", "+.obs.sa-brazil-1.myhuaweicloud.com",
+      "+.obs.sa-peru-1.myhuaweicloud.com", "+.obs.tr-west-1.myhuaweicloud.com",
+      "actiontrail.ap-northeast-1.aliyuncs.com", "actiontrail.ap-south-1.aliyuncs.com",
+      "actiontrail.ap-southeast-1.aliyuncs.com", "actiontrail.ap-southeast-2.aliyuncs.com",
+      "actiontrail.ap-southeast-3.aliyuncs.com", "actiontrail.ap-southeast-5.aliyuncs.com",
+      "actiontrail.eu-central-1.aliyuncs.com", "actiontrail.eu-west-1.aliyuncs.com",
+      "actiontrail.me-east-1.aliyuncs.com", "actiontrail.us-east-1.aliyuncs.com",
+      "actiontrail.us-west-1.aliyuncs.com", "aegis.ap-southeast-3.aliyuncs.com",
+      "antiddos-openapi.ap-northeast-1.aliyuncs.com", "antiddos-openapi.ap-south-1.aliyuncs.com",
+      "antiddos-openapi.ap-southeast-2.aliyuncs.com",
+      "antiddos-openapi.ap-southeast-3.aliyuncs.com",
+      "antiddos-openapi.ap-southeast-5.aliyuncs.com", "antiddos-openapi.eu-central-1.aliyuncs.com",
+      "antiddos-openapi.eu-west-1.aliyuncs.com", "antiddos-openapi.me-east-1.aliyuncs.com",
+      "apigateway.ap-northeast-1.aliyuncs.com", "apigateway.ap-south-1.aliyuncs.com",
+      "apigateway.ap-southeast-1.aliyuncs.com", "apigateway.ap-southeast-2.aliyuncs.com",
+      "apigateway.ap-southeast-3.aliyuncs.com", "apigateway.ap-southeast-5.aliyuncs.com",
+      "apigateway.eu-central-1.aliyuncs.com", "apigateway.eu-west-1.aliyuncs.com",
+      "apigateway.me-east-1.aliyuncs.com", "apigateway.us-east-1.aliyuncs.com",
+      "apigateway.us-west-1.aliyuncs.com", "arms.ap-southeast-1.aliyuncs.com",
+      "baas.ap-northeast-1.aliyuncs.com", "baas.ap-southeast-1.aliyuncs.com",
+      "batchcompute.ap-southeast-1.aliyuncs.com", "batchcompute.us-west-1.aliyuncs.com",
+      "business.ap-southeast-1.aliyuncs.com", "cas.ap-northeast-1.aliyuncs.com",
+      "cas.ap-southeast-2.aliyuncs.com", "cas.eu-central-1.aliyuncs.com",
+      "cas.me-east-1.aliyuncs.com", "dbs-api.ap-northeast-1.aliyuncs.com",
+      "dbs-api.ap-southeast-1.aliyuncs.com", "ddosbgp.us-west-1.aliyuncs.com",
+      "ddosdip.ap-southeast-1.aliyuncs.com", "dm.ap-southeast-2.aliyuncs.com",
+      "drds.ap-southeast-1.aliyuncs.com", "dybaseapi.ap-southeast-1.aliyuncs.com",
+      "dysmsapi.ap-southeast-1.aliyuncs.com", "ecs.ap-northeast-1.aliyuncs.com",
+      "ecs.ap-south-1.aliyuncs.com", "ecs.ap-southeast-2.aliyuncs.com",
+      "ecs.ap-southeast-3.aliyuncs.com", "ecs.ap-southeast-5.aliyuncs.com",
+      "ecs.eu-central-1.aliyuncs.com", "ecs.eu-west-1.aliyuncs.com", "ecs.me-east-1.aliyuncs.com",
+      "ehpc.ap-southeast-1.aliyuncs.com", "ehpc.ap-southeast-2.aliyuncs.com",
+      "ehpc.eu-central-1.aliyuncs.com", "elasticsearch.ap-northeast-1.aliyuncs.com",
+      "elasticsearch.ap-south-1.aliyuncs.com", "elasticsearch.ap-southeast-1.aliyuncs.com",
+      "elasticsearch.ap-southeast-2.aliyuncs.com", "elasticsearch.ap-southeast-3.aliyuncs.com",
+      "elasticsearch.ap-southeast-5.aliyuncs.com", "elasticsearch.eu-central-1.aliyuncs.com",
+      "elasticsearch.us-west-1.aliyuncs.com", "emr.ap-northeast-1.aliyuncs.com",
+      "emr.ap-south-1.aliyuncs.com", "emr.ap-southeast-2.aliyuncs.com",
+      "emr.ap-southeast-3.aliyuncs.com", "emr.ap-southeast-5.aliyuncs.com",
+      "emr.eu-central-1.aliyuncs.com", "emr.eu-west-1.aliyuncs.com", "emr.me-east-1.aliyuncs.com",
+      "emr.us-east-1.aliyuncs.com", "ess.ap-northeast-1.aliyuncs.com",
+      "ess.ap-south-1.aliyuncs.com", "ess.ap-southeast-2.aliyuncs.com",
+      "ess.ap-southeast-3.aliyuncs.com", "ess.ap-southeast-5.aliyuncs.com",
+      "ess.eu-central-1.aliyuncs.com", "ess.eu-west-1.aliyuncs.com", "ess.me-east-1.aliyuncs.com",
+      "foas.ap-northeast-1.aliyuncs.com", "gpdb.ap-northeast-1.aliyuncs.com",
+      "gpdb.ap-south-1.aliyuncs.com", "gpdb.ap-southeast-2.aliyuncs.com",
+      "gpdb.ap-southeast-3.aliyuncs.com", "gpdb.ap-southeast-5.aliyuncs.com",
+      "gpdb.eu-central-1.aliyuncs.com", "gpdb.eu-west-1.aliyuncs.com",
+      "green.ap-southeast-1.aliyuncs.com", "green.us-west-1.aliyuncs.com",
+      "hbase.ap-south-1.aliyuncs.com", "hbase.ap-southeast-2.aliyuncs.com",
+      "hbase.ap-southeast-3.aliyuncs.com", "hbase.ap-southeast-5.aliyuncs.com",
+      "hbase.eu-central-1.aliyuncs.com", "hbase.me-east-1.aliyuncs.com",
+      "imagesearch.ap-northeast-1.aliyuncs.com", "imagesearch.ap-southeast-1.aliyuncs.com",
+      "imagesearch.ap-southeast-2.aliyuncs.com", "imm.ap-southeast-1.aliyuncs.com",
+      "iot.ap-northeast-1.aliyuncs.com", "iot.ap-southeast-1.aliyuncs.com",
+      "iot.eu-central-1.aliyuncs.com", "iot.us-east-1.aliyuncs.com", "iot.us-west-1.aliyuncs.com",
+      "kms.ap-northeast-1.aliyuncs.com", "kms.ap-south-1.aliyuncs.com",
+      "kms.ap-southeast-1.aliyuncs.com", "kms.ap-southeast-2.aliyuncs.com",
+      "kms.ap-southeast-3.aliyuncs.com", "kms.ap-southeast-5.aliyuncs.com",
+      "kms.eu-central-1.aliyuncs.com", "kms.eu-west-1.aliyuncs.com", "kms.me-east-1.aliyuncs.com",
+      "kms.us-east-1.aliyuncs.com", "kms.us-west-1.aliyuncs.com",
+      "metrics.ap-northeast-1.aliyuncs.com", "metrics.ap-south-1.aliyuncs.com",
+      "metrics.ap-southeast-3.aliyuncs.com", "metrics.ap-southeast-5.aliyuncs.com",
+      "metrics.eu-west-1.aliyuncs.com", "mgw.ap-southeast-1.aliyuncs.com",
+      "mongodb.ap-northeast-1.aliyuncs.com", "mongodb.ap-south-1.aliyuncs.com",
+      "mongodb.ap-southeast-2.aliyuncs.com", "mongodb.ap-southeast-3.aliyuncs.com",
+      "mongodb.ap-southeast-5.aliyuncs.com", "mongodb.eu-central-1.aliyuncs.com",
+      "mongodb.eu-west-1.aliyuncs.com", "mongodb.me-east-1.aliyuncs.com",
+      "mts.ap-northeast-1.aliyuncs.com", "mts.ap-south-1.aliyuncs.com",
+      "mts.ap-southeast-1.aliyuncs.com", "mts.eu-central-1.aliyuncs.com",
+      "mts.eu-west-1.aliyuncs.com", "mts.us-west-1.aliyuncs.com", "nas.ap-northeast-1.aliyuncs.com",
+      "nas.ap-south-1.aliyuncs.com", "nas.ap-southeast-1.aliyuncs.com",
+      "nas.ap-southeast-2.aliyuncs.com", "nas.ap-southeast-3.aliyuncs.com",
+      "nas.ap-southeast-5.aliyuncs.com", "nas.eu-central-1.aliyuncs.com",
+      "nas.us-east-1.aliyuncs.com", "nas.us-west-1.aliyuncs.com", "ons.ap-northeast-1.aliyuncs.com",
+      "ons.ap-south-1.aliyuncs.com", "ons.ap-southeast-1.aliyuncs.com",
+      "ons.ap-southeast-2.aliyuncs.com", "ons.ap-southeast-3.aliyuncs.com",
+      "ons.eu-central-1.aliyuncs.com", "ons.eu-west-1.aliyuncs.com", "ons.me-east-1.aliyuncs.com",
+      "ons.us-east-1.aliyuncs.com", "ons.us-west-1.aliyuncs.com",
+      "openanalytics.ap-southeast-1.aliyuncs.com", "openanalytics.ap-southeast-3.aliyuncs.com",
+      "openanalytics.eu-west-1.aliyuncs.com", "ots.ap-northeast-1.aliyuncs.com",
+      "ots.ap-south-1.aliyuncs.com", "ots.ap-southeast-1.aliyuncs.com",
+      "ots.ap-southeast-2.aliyuncs.com", "ots.ap-southeast-3.aliyuncs.com",
+      "ots.ap-southeast-5.aliyuncs.com", "ots.eu-central-1.aliyuncs.com",
+      "ots.eu-west-1.aliyuncs.com", "ots.me-east-1.aliyuncs.com", "ots.us-east-1.aliyuncs.com",
+      "ots.us-west-1.aliyuncs.com", "petadata.ap-southeast-2.aliyuncs.com",
+      "petadata.ap-southeast-5.aliyuncs.com", "petadata.eu-central-1.aliyuncs.com",
+      "petadata.me-east-1.aliyuncs.com", "polardb.ap-south-1.aliyuncs.com",
+      "polardb.ap-southeast-5.aliyuncs.com", "r-kvstore.ap-northeast-1.aliyuncs.com",
+      "r-kvstore.ap-south-1.aliyuncs.com", "r-kvstore.ap-southeast-1.aliyuncs.com",
+      "r-kvstore.ap-southeast-2.aliyuncs.com", "r-kvstore.ap-southeast-3.aliyuncs.com",
+      "r-kvstore.ap-southeast-5.aliyuncs.com", "r-kvstore.eu-central-1.aliyuncs.com",
+      "r-kvstore.eu-west-1.aliyuncs.com", "r-kvstore.me-east-1.aliyuncs.com",
+      "r-kvstore.us-east-1.aliyuncs.com", "r-kvstore.us-west-1.aliyuncs.com",
+      "rds.ap-northeast-1.aliyuncs.com", "rds.ap-south-1.aliyuncs.com",
+      "rds.ap-southeast-2.aliyuncs.com", "rds.ap-southeast-3.aliyuncs.com",
+      "rds.ap-southeast-5.aliyuncs.com", "rds.eu-central-1.aliyuncs.com",
+      "rds.eu-west-1.aliyuncs.com", "rds.me-east-1.aliyuncs.com", "sgw.ap-southeast-1.aliyuncs.com",
+      "sgw.ap-southeast-2.aliyuncs.com", "sgw.eu-central-1.aliyuncs.com",
+      "slb.ap-northeast-1.aliyuncs.com", "slb.ap-south-1.aliyuncs.com",
+      "slb.ap-southeast-2.aliyuncs.com", "slb.ap-southeast-3.aliyuncs.com",
+      "slb.ap-southeast-5.aliyuncs.com", "slb.eu-central-1.aliyuncs.com",
+      "slb.eu-west-1.aliyuncs.com", "slb.me-east-1.aliyuncs.com",
+      "smartag.ap-southeast-1.aliyuncs.com", "smartag.ap-southeast-2.aliyuncs.com",
+      "smartag.ap-southeast-3.aliyuncs.com", "smartag.ap-southeast-5.aliyuncs.com",
+      "smartag.eu-central-1.aliyuncs.com", "vod.ap-southeast-1.aliyuncs.com",
+      "vod.eu-central-1.aliyuncs.com", "vpc.ap-northeast-1.aliyuncs.com",
+      "vpc.ap-south-1.aliyuncs.com", "vpc.ap-southeast-2.aliyuncs.com",
+      "vpc.ap-southeast-3.aliyuncs.com", "vpc.ap-southeast-5.aliyuncs.com",
+      "vpc.eu-central-1.aliyuncs.com", "vpc.eu-west-1.aliyuncs.com", "vpc.me-east-1.aliyuncs.com",
+      "actiontrail.cn-hongkong.aliyuncs.com", "alikafka.cn-hongkong.aliyuncs.com",
+      "apigateway.cn-hongkong.aliyuncs.com", "arms.cn-hongkong.aliyuncs.com",
+      "ddosbgp.cn-hongkong.aliyuncs.com", "ddospro.cn-hongkong.aliyuncs.com",
+      "ehpc.cn-hongkong.aliyuncs.com", "elasticsearch.cn-hongkong.aliyuncs.com",
+      "emr.cn-hongkong.aliyuncs.com", "kms.cn-hongkong.aliyuncs.com",
+      "mongodb.cn-hongkong.aliyuncs.com", "mts.cn-hongkong.aliyuncs.com",
+      "nas.cn-hongkong.aliyuncs.com", "ons.cn-hongkong.aliyuncs.com",
+      "r-kvstore.cn-hongkong.aliyuncs.com", "smartag.cn-hongkong.aliyuncs.com",
+      "+.oss-accelerate-overseas.aliyuncs.com", "+.oss-ap-northeast-1.aliyuncs.com",
+      "+.ap-northeast-1.oss.aliyuncs.com", "+.oss-ap-northeast-2.aliyuncs.com",
+      "+.ap-northeast-2.oss.aliyuncs.com", "+.oss-ap-south-1.aliyuncs.com",
+      "+.ap-south-1.oss.aliyuncs.com", "+.oss-ap-southeast-1.aliyuncs.com",
+      "+.ap-southeast-1.oss.aliyuncs.com", "+.oss-ap-southeast-2.aliyuncs.com",
+      "+.ap-southeast-2.oss.aliyuncs.com", "+.oss-ap-southeast-3.aliyuncs.com",
+      "+.ap-southeast-3.oss.aliyuncs.com", "+.oss-ap-southeast-5.aliyuncs.com",
+      "+.ap-southeast-5.oss.aliyuncs.com", "+.oss-ap-southeast-6.aliyuncs.com",
+      "+.ap-southeast-6.oss.aliyuncs.com", "+.oss-ap-southeast-7.aliyuncs.com",
+      "+.ap-southeast-7.oss.aliyuncs.com", "+.oss-cn-hongkong.aliyuncs.com",
+      "+.cn-hongkong.oss.aliyuncs.com", "+.oss-eu-central-1.aliyuncs.com",
+      "+.eu-central-1.oss.aliyuncs.com", "+.oss-eu-west-1.aliyuncs.com",
+      "+.eu-west-1.oss.aliyuncs.com", "+.oss-me-central-1.aliyuncs.com",
+      "+.me-central-1.oss.aliyuncs.com", "+.oss-me-east-1.aliyuncs.com",
+      "+.me-east-1.oss.aliyuncs.com", "+.oss-rus-west-1.aliyuncs.com",
+      "+.rus-west-1.oss.aliyuncs.com", "+.oss-us-east-1.aliyuncs.com",
+      "+.us-east-1.oss.aliyuncs.com", "+.oss-us-west-1.aliyuncs.com",
+      "+.us-west-1.oss.aliyuncs.com", "+.cos.ap-bangkok.myqcloud.com",
+      "+.cos.ap-bangkok.tencentcos.cn", "+.cos.ap-hongkong.myqcloud.com",
+      "+.cos.ap-hongkong.tencentcos.cn", "+.cos.ap-jakarta.myqcloud.com",
+      "+.cos.ap-jakarta.tencentcos.cn", "+.cos.ap-mumbai.myqcloud.com",
+      "+.cos.ap-mumbai.tencentcos.cn", "+.cos.ap-seoul.myqcloud.com",
+      "+.cos.ap-seoul.tencentcos.cn", "+.cos.ap-singapore.myqcloud.com",
+      "+.cos.ap-singapore.tencentcos.cn", "+.cos.ap-tokyo.myqcloud.com",
+      "+.cos.ap-tokyo.tencentcos.cn", "+.cos.eu-frankfurt.myqcloud.com",
+      "+.cos.eu-frankfurt.tencentcos.cn", "+.cos.eu-moscow.myqcloud.com",
+      "+.cos.eu-moscow.tencentcos.cn", "+.cos.na-ashburn.myqcloud.com",
+      "+.cos.na-ashburn.tencentcos.cn", "+.cos.na-siliconvalley.myqcloud.com",
+      "+.cos.na-siliconvalley.tencentcos.cn", "+.cos.na-toronto.myqcloud.com",
+      "+.cos.na-toronto.tencentcos.cn", "+.cos.sa-saopaulo.myqcloud.com",
+      "+.cos.sa-saopaulo.tencentcos.cn"
     ]),
     SKULL_FakeIPFilter: customDomainProvider("fake-ip-filter.list"),
 
     SKULL_Lan: domainProvider("private.mrs", [
       "localhost", "+.lan", "+.local", "+.home.arpa", "+.localdomain", "+.localhost",
       "localhost.ptlogin2.qq.com", "localhost.sec.qq.com", "localhost.weixin.qq.com",
-      "localhost.work.weixin.qq.com"
+      "localhost.work.weixin.qq.com", "+.internal",
+      // 私网、共享地址、链路本地与回环地址的反向解析仅交给局域网 DNS。
+      "+.10.in-addr.arpa", "+.127.in-addr.arpa", "+.168.192.in-addr.arpa", "+.254.169.in-addr.arpa",
+      ...Array.from({ length: 16 }, (_, i) => `+.${i + 16}.172.in-addr.arpa`),
+      ...Array.from({ length: 64 }, (_, i) => `+.${i + 64}.100.in-addr.arpa`),
+      "+.c.f.ip6.arpa", "+.d.f.ip6.arpa", "+.8.e.f.ip6.arpa", "+.9.e.f.ip6.arpa", "+.a.e.f.ip6.arpa", "+.b.e.f.ip6.arpa",
+      "1." + "0.".repeat(31) + "ip6.arpa"
     ]),
     SKULL_China: domainProvider("cn.mrs", [
       "+.cn", "+.xn--fiqs8s", "+.xn--fiqz9s", "www.baidu.com", "www.taobao.com", "www.bilibili.com",
       "www.dingtalk.com", "weixin.qq.com", "wx.qq.com", "www.qq.com", "dns.alidns.com", "doh.pub",
-      "ntp.aliyun.com", "ntp.tencent.com"
+      "ntp.aliyun.com", "ntp.tencent.com", "www.jd.com", "www.tmall.com", "www.alipay.com", "www.zhihu.com",
+      "www.douyin.com", "www.163.com", "www.weibo.com"
     ]),
     SKULL_Foreign: domainProvider("geolocation-!cn.mrs"),
 
@@ -627,15 +824,21 @@ function main(config, profileName) {
       "+.openai.com", "+.chatgpt.com", "+.oaistatic.com", "+.oaiusercontent.com", "+.oaistatsig.com",
       "openaiapi-site.azureedge.net", "openaiassets.blob.core.windows.net",
       "openaicom-api-bdcpf8c6d2e9atf6.z01.azurefd.net", "openaicomproductionae4b.blob.core.windows.net",
-      "production-openaicom-storage.azureedge.net"
+      "production-openaicom-storage.azureedge.net", "+.chat.com", "+.sora.com", "+.chatgpt.livekit.cloud",
+      "+.openai.com.cdn.cloudflare.net", "openaicom.imgix.net"
     ]),
     SKULL_Claude: domainProvider("anthropic.mrs", [
-      "+.anthropic.com", "+.claude.ai", "+.claude.com", "+.claudeusercontent.com", "+.claude.app"
+      "+.anthropic.com", "+.claude.ai", "+.claude.com", "+.claudeusercontent.com", "+.claude.app",
+      "+.claude.dev", "+.claude.site", "+.claude.new", "+.claudemcpclient.com", "+.claudemcpcontent.com"
     ]),
-    SKULL_Gemini: domainProvider("google-gemini.mrs"),
+    SKULL_Gemini: domainProvider("google-gemini.mrs", [
+      "geminiweb-pa.clients.google.com", "geminiweb-pa.clients6.google.com", "notebooklm-pa.googleapis.com",
+      "notebooklm.googleapis.com", "cloudcode-pa.googleapis.com", "cloudaicompanion.googleapis.com",
+      "alkalimakersuite-pa.clients.google.com", "alkalimakersuite-pa.clients6.google.com", "+.gemini.gstatic.com"
+    ]),
     SKULL_GeminiLocal: inlineSuffixes(GEMINI_SUFFIXES),
     SKULL_CoreProxy: inlineSuffixes(CRITICAL_PROXY_SUFFIXES),
-    SKULL_NtpLocal: inlineSuffixes(NTP_SUFFIXES),
+    SKULL_NtpLocal: inlineSuffixes([NTP_SUFFIX]),
 
     SKULL_Google: domainProvider("google.mrs"),
     SKULL_GitHub: domainProvider("github.mrs", [
@@ -721,19 +924,19 @@ function main(config, profileName) {
       format: "text",
       payload: [
         "account.minimax.io", "agent.minimax.io", "ap-northeast-1.maas.qwencloudapi.com",
-        "ap-southeast-1.maas.qwencloudapi.com", "api-us.minimax.io", "api-uw.minimax.io",
-        "api.coze.com", "api.minimax.io", "api.moonshot.ai", "api.z.ai", "api1.qoder.sh",
-        "api2.qoder.sh", "api3.qoder.sh", "chat.qwen.ai", "chat.z.ai", "code.minimax.io",
-        "codebuddy.ai", "coding-intl.dashscope.aliyuncs.com", "coze.com",
-        "dashscope-intl.aliyuncs.com", "dashscope-us.aliyuncs.com", "design.minimax.io",
-        "docs.qoder.com", "docs.qwencloud.com", "docs.trae.ai", "docs.z.ai",
-        "eu-central-1.maas.qwencloudapi.com", "home.qwencloud.com", "minimax.io",
-        "platform.kimi.ai", "platform.minimax.io", "platform.moonshot.ai", "qoder.com", "qwen.ai",
-        "solo.trae.ai", "token-plan.ap-southeast-1.maas.aliyuncs.com",
+        "ap-southeast-1.maas.qianwenaiapi.com", "ap-southeast-1.maas.qwencloudapi.com",
+        "api-us.minimax.io", "api-uw.minimax.io", "api.coze.com", "api.minimax.io",
+        "api.moonshot.ai", "api.z.ai", "api1.qoder.sh", "api2.qoder.sh", "api3.qoder.sh",
+        "chat.qwen.ai", "chat.z.ai", "code.minimax.io", "codebuddy.ai",
+        "coding-intl.dashscope.aliyuncs.com", "coze.com", "dashscope-intl.aliyuncs.com",
+        "dashscope-us.aliyuncs.com", "design.minimax.io", "docs.qoder.com", "docs.qwencloud.com",
+        "docs.trae.ai", "docs.z.ai", "eu-central-1.maas.qwencloudapi.com", "home.qwencloud.com",
+        "minimax.io", "platform.kimi.ai", "platform.minimax.io", "platform.moonshot.ai",
+        "qoder.com", "qwen.ai", "solo.trae.ai", "token-plan.ap-southeast-1.maas.aliyuncs.com",
         "token-plan.maas.qwencloudapi.com", "trae-api-sg.mchost.guru", "trae.ai",
-        "us-east-1.maas.qwencloudapi.com", "work.trae.ai", "workbuddy.ai", "www.codebuddy.ai",
-        "www.coze.com", "www.minimax.io", "www.qwencloud.com", "www.trae.ai", "www.workbuddy.ai",
-        "z.ai"
+        "us-east-1.maas.qianwenaiapi.com", "us-east-1.maas.qwencloudapi.com", "work.trae.ai",
+        "workbuddy.ai", "www.codebuddy.ai", "www.coze.com", "www.minimax.io", "www.qwencloud.com",
+        "www.trae.ai", "www.workbuddy.ai", "z.ai"
       ]
     }
   };
@@ -1275,7 +1478,7 @@ function main(config, profileName) {
   // ---------- 6. 分流规则 ----------
   // 内核会跳过不支持 UDP 的出站，紧随其后的同条件规则负责拒绝。
   const requireProxy = (condition, group, params = "") => [`${condition},${group}${params}`, `${condition},REJECT${params}`];
-  // 优先级：LAN → 进程 → AI / 核心代理 → NTP → IP 检测 → 自定义直连/代理补丁 → 服务 → 中国域名 → 国外域名 → IP → MATCH
+  // 优先级：LAN → 进程 → AI / 核心代理 → NTP → IP 检测 → 自定义直连/代理补丁 → 服务 → 国外域名 → 中国域名 → IP → MATCH
   // NotebookLM / Gemini 必须早于通用 Google。
   const serviceRoutes = [
     ["SKULL_Steam", "游戏平台"],
@@ -1318,10 +1521,8 @@ function main(config, profileName) {
     ...requireProxy("RULE-SET,SKULL_ChinaAIInternational", CHINA_AI_INTERNATIONAL_GROUP),
     ...CRITICAL_PROXY_SUFFIXES.flatMap((domain) => requireProxy(`DOMAIN-SUFFIX,${domain}`, "国外流量")),
 
-    // 两端统一 NTP 校时直连；Fake-IP 排除只返回真实 IP，不决定出口。
-    // 域名规则覆盖 pool 及其子域名；仅 UDP/123 直连，兼容其他校时服务器与 IP 请求。
-    "DOMAIN-SUFFIX,pool.ntp.org,DIRECT",
-    "AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT",
+    // 仅为中国区校时池指定直连，其他校时请求按域名或已知 IP 分流。
+    `DOMAIN-SUFFIX,${NTP_SUFFIX},DIRECT`,
 
     // 公网 IP 检测直接使用「全球手动」的当前节点，不经「国外流量」。
     ...requireProxy("RULE-SET,SKULL_IPCheck", "全球手动"),
@@ -1340,11 +1541,9 @@ function main(config, profileName) {
     // 游戏平台先于 Microsoft，业务与 DNS 共用同一份服务清单。
     ...serviceRoutes.flatMap(([name, group]) => requireProxy(`RULE-SET,${name}`, group)),
 
-    // 中国大陆域名优先直连
-    "RULE-SET,SKULL_China,DIRECT",
-
-    // 除上述特殊服务外，其余明确的国外域名统一交给“国外流量”
+    // 与 DNS 共用优先级：国内专用例外已在前面处理，通用集合交集按境外服务处理。
     ...requireProxy("RULE-SET,SKULL_Foreign", "国外流量"),
+    "RULE-SET,SKULL_China,DIRECT",
 
     // IP 规则
     ...requireProxy("RULE-SET,SKULL_GoogleIP", "Google", ",no-resolve"),
@@ -1353,8 +1552,8 @@ function main(config, profileName) {
     ...requireProxy("RULE-SET,SKULL_NetflixIP", "流媒体", ",no-resolve"),
     ...requireProxy("RULE-SET,SKULL_MetaIP", "WhatsApp", ",no-resolve"),
 
-    // 中国 IP 作为未知域名的最终国内兜底：允许触发 DNS 解析
-    "RULE-SET,SKULL_ChinaIP,DIRECT",
+    // 仅匹配已有 IP，避免为未分类域名额外解析或因国内 CDN 误判直连。
+    "RULE-SET,SKULL_ChinaIP,DIRECT,no-resolve",
 
     // 无法明确判断的流量
     "MATCH,漏网之鱼",
@@ -1453,6 +1652,7 @@ function main(config, profileName) {
         "*.lan",
         "*.local",
         "*.localdomain",
+        "*.internal",
         "+.home.arpa",
         "localhost.ptlogin2.qq.com",
         "localhost.sec.qq.com",
@@ -1471,10 +1671,10 @@ function main(config, profileName) {
       ])
     ],
 
-    // 仅用于 DNS 上游域名 bootstrap；不承担普通业务域名解析。
+    // 用 IP 形式的 DoH 引导解析上游主机名，避免明文查询和递归依赖。
     "default-nameserver": [
-      "223.5.5.5",
-      "119.29.29.29"
+      "https://223.5.5.5/dns-query",
+      "https://223.6.6.6/dns-query"
     ],
 
     // 默认 / 境外域名：使用境外 DoH，并明确从“国外流量”出口发送，避免本地 DNS 暴露查询。
@@ -1502,10 +1702,7 @@ function main(config, profileName) {
       [dnsRuleSet("SKULL_China")]: [...DOMESTIC_DNS]
     },
 
-    // 已判定为 DIRECT 的域名默认回落到国内 DoH，避免手选直连后仍依赖境外 DNS。
-    // follow-policy 让直连拨号解析也遵守上面的 nameserver-policy：LAN/私有域名走系统 DNS
-    // （主机名不出局域网），AI 与自定义代理域名跟随各自策略组；未命中 policy 的域名仍回落 direct-nameserver。
-    "direct-nameserver": [...DOMESTIC_DNS],
+    // 直连拨号复用主解析器。即使手选 DIRECT，未命中 policy 的查询仍走境外 DoH。
     "direct-nameserver-follow-policy": true,
 
     // 代理服务器域名必须独立直连解析，避免 nameserver -> 国外流量 -> 节点域名解析形成循环依赖。

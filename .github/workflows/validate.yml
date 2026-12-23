@@ -13,48 +13,83 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
       - name: Check JavaScript syntax
         run: |
           node --check Clash-Verge-Rev-mihomoScript.js
           node --check FlClash-mihomoScript.js
-          for script in tests/*.js scripts/*.js; do node --check "$script"; done
-      - name: Compare both standalone scripts with the template and inline lists
+          for script in tests/*.js tests/host-ci/*.cjs scripts/*.js; do node --check "$script"; done
+      - name: Compare both standalone scripts with the template, inline lists and snapshots
         run: node scripts/sync-scripts.js --check
       - name: Validate behavior, references and rule files
         run: node --test tests/validate.js tests/repair.test.js tests/compat.test.js
-      # Fixed repository scripts only; no event/user text is interpolated into shell commands.
-      - name: Check performance budgets and full output equivalence
-        run: node tests/performance-ci.js
-      - name: Upload performance audit evidence
-        uses: actions/upload-artifact@v4
+      - name: Verify patch snapshots on script releases and snapshot updates
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || (github.ref == 'refs/heads/main' && github.event.before) || '' }}
+        run: |
+          # Recheck the whole candidate on follow-up pushes. List-only hot updates are independent.
+          base="$BASE_SHA"
+          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then base=$(git merge-base origin/main HEAD); fi
+          version_change=$(git diff --name-only -G'^// Version:' "$base" HEAD -- src/routekit.js.in)
+          snapshot_change=$(git diff --name-only "$base" HEAD -- src/patch-snapshots.json)
+          if [[ -n "$version_change$snapshot_change" ]]; then
+            node scripts/sync-scripts.js --refresh-snapshots
+            git diff --exit-code -- src/patch-snapshots.json Clash-Verge-Rev-mihomoScript.js FlClash-mihomoScript.js
+          fi
+
+  performance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        audit: [performance, dialer-performance]
+    steps:
+      - uses: actions/checkout@v7
         with:
-          name: routekit-performance
-          path: ${{ runner.temp }}/routekit-performance.json
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Check work budgets, full outputs and ordered diagnostics against the pinned revision
+        env:
+          AUDIT: ${{ matrix.audit }}
+        run: node "tests/$AUDIT-ci.js"
+      - name: Upload performance evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: routekit-${{ matrix.audit }}
+          path: ${{ runner.temp }}/routekit-${{ matrix.audit }}.json
           if-no-files-found: error
           retention-days: 30
-      - name: Check dialer graph work and compare with the pre-change revision
-        run: node tests/dialer-performance-ci.js
-      - name: Upload dialer graph performance evidence
-        uses: actions/upload-artifact@v4
+
+  quickjs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
         with:
-          name: routekit-dialer-performance
-          path: ${{ runner.temp }}/routekit-dialer-performance.json
-          if-no-files-found: error
-          retention-days: 30
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
       - name: Install real QuickJS engine
         run: python -m pip install quickjs==1.19.4
       - name: Check QuickJS behavior against Node
         run: python tests/quickjs_check.py
+
   mihomo:
+    name: mihomo (${{ matrix.version }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -69,10 +104,10 @@ jobs:
       MIHOMO_VERSION: ${{ matrix.version }}
       MIHOMO_SHA256: ${{ matrix.digest }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Verify pinned Mihomo archive (Linux amd64)
@@ -88,7 +123,7 @@ jobs:
         run: node tests/mihomo-ci.js "$RUNNER_TEMP/mihomo/mihomo" "$MIHOMO_VERSION"
       - name: Upload synthetic core evidence on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: synthetic-mihomo-evidence-${{ matrix.version }}
           path: ${{ runner.temp }}/mihomo-ci-*/
@@ -102,13 +137,23 @@ jobs:
       matrix:
         target: [cvr, concord]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Check synthetic configuration against pinned client code
         env:
           HOST_TARGET: ${{ matrix.target }}
         run: bash tests/host-ci/check.sh "$HOST_TARGET"
+      - name: Upload host logs and synthetic cases on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: synthetic-host-evidence-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/routekit-host-${{ matrix.target }}.*/cases.json
+            ${{ runner.temp }}/routekit-host-${{ matrix.target }}.*/actual.json
+            ${{ runner.temp }}/routekit-host-${{ matrix.target }}.*/cargo.log
+          retention-days: 7

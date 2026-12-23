@@ -1,4 +1,4 @@
-"""Scheduled CI only. Check the MRS resources both scripts actually reference."""
+"""Scheduled CI only. Check published MRS files and audit both clients against one geosite revision."""
 from concurrent.futures import ThreadPoolExecutor
 from compression import zstd
 import io
@@ -13,11 +13,21 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = """
-const {SCRIPTS, execute, fixture} = require('./tests/helpers');
+const {SCRIPTS, FLCLASH_TRACE, execute, fixture, readRuleList} = require('./tests/helpers');
 const files = SCRIPTS.map(script => {
-  const sets = execute(script, fixture('direct-proxies'))['rule-providers'];
-  return Object.fromEntries(Object.entries(sets).filter(([, p]) => p.format === 'mrs')
+  const config = execute(script, fixture('direct-proxies'));
+  const sets = Object.entries(config['rule-providers']);
+  const mrs = Object.fromEntries(sets.filter(([, p]) => p.format === 'mrs')
     .map(([name, p]) => [name, [p.url, p.behavior, p['size-limit']]]));
+  const local = Object.fromEntries(sets.filter(([, p]) => p.type === 'inline' && p.behavior === 'domain')
+    .map(([name, p]) => [name, p.payload]));
+  // A successful refresh replaces the HTTP provider's fallback payload.
+  local.SKULL_CustomDirect = readRuleList('direct.list');
+  local.SKULL_CustomProxy = readRuleList('proxy.list');
+  const policy = Object.entries(config.dns['nameserver-policy']);
+  if (script === SCRIPTS[0]) policy.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);  // CVR
+  const rules = config.rules.filter(rule => !rule.startsWith('PROCESS-NAME,') && !rule.startsWith(FLCLASH_TRACE + ','));
+  return {script, mrs, local, rules, policy, nameserver: config.dns.nameserver};
 });
 process.stdout.write(JSON.stringify(files));
 """
@@ -63,7 +73,7 @@ def check(item):
 
 # Compare both lists at a single revision, not two independently cached @meta URLs.
 # Text classification drift is a review signal; it does not prove installed MRS membership.
-REVIEWED = '35c897fd08a7e79cdc5b75a8a7a8057baa52284f'
+REVIEWED = '661ebff55677c4bb771bd7fa71ebd225c1e7e711'
 
 
 def fetch_text(url, limit):
@@ -80,44 +90,53 @@ def fetch_text(url, limit):
             time.sleep(2 ** attempt)
 
 
-def overlap(revision, manifest):
+def parse_domains(name, lines):
+    exact, suffix = set(), set()
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        host = line.removeprefix('+.').lower()
+        if not re.fullmatch(r'[a-z0-9_.-]+', host) or host.startswith('.'):
+            raise ValueError(f'{name}: unsupported domain pattern {line!r}')
+        (suffix if line.startswith('+.') else exact).add(host)
+    if not exact and not suffix:
+        raise ValueError(f'{name}: empty domain list')
+    return exact, suffix
+
+
+def matches(host, rules):
+    exact, suffix = rules
+    if host in exact:
+        return True
+    while host:
+        if host in suffix:
+            return True
+        host = host.partition('.')[2]
+    return False
+
+
+def load_geosites(revision, manifest):
     def load(name):
         filename = manifest[name][0].rsplit('/', 1)[1].removesuffix('.mrs')
         url = f'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/{revision}/geo/geosite/{filename}.list'
-        lines = fetch_text(url, 16 * 1024 * 1024).splitlines()
-        exact, suffix = set(), set()
-        for line in lines:
-            if not line or line.startswith('#'):
-                continue
-            host = line.removeprefix('+.').lower()
-            if not re.fullmatch(r'[a-z0-9_.-]+', host) or host.startswith('.'):
-                raise ValueError(f'{name}: unsupported domain pattern, review overlap parser')
-            (suffix if line.startswith('+.') else exact).add(host)
-        if not exact and not suffix:
-            raise ValueError(f'{name}: empty domain list')
-        return exact, suffix
+        return name, parse_domains(name, fetch_text(url, 16 * 1024 * 1024).splitlines())
 
-    def matches(host, rules):
-        exact, suffix = rules
-        if host in exact:
-            return True
-        while host:
-            if host in suffix:
-                return True
-            host = host.partition('.')[2]
-        return False
+    names = [name for name, (_, behavior, _) in manifest.items() if behavior == 'domain']
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return dict(pool.map(load, names))
 
-    cn, foreign = load('SKULL_China'), load('SKULL_Foreign')
+
+def overlap(domains):
+    cn, foreign = domains['SKULL_China'], domains['SKULL_Foreign']
     candidates = cn[0] | cn[1] | foreign[0] | foreign[1]
     return {host for host in candidates if matches(host, cn) and matches(host, foreign)}
 
 
-def report_overlap(manifest):
-    current = json.loads(fetch_text('https://api.github.com/repos/MetaCubeX/meta-rules-dat/commits/meta', 4 * 1024 * 1024))['sha']
-    if not re.fullmatch('[0-9a-f]{40}', current):
-        raise ValueError('unexpected upstream revision')
-    before = overlap(REVIEWED, manifest)
-    after = before if current == REVIEWED else overlap(current, manifest)
+def report_overlap(current, domains, manifest):
+    after = overlap(domains)
+    pair = {name: manifest[name] for name in ('SKULL_China', 'SKULL_Foreign')}
+    before = after if current == REVIEWED else overlap(load_geosites(REVIEWED, pair))
     changes = [f'CN / Foreign text overlap at `{current}`: {len(after)} representative names vs {len(before)} at `{REVIEWED}`.']
     for label, names in [('Added', after - before), ('Removed', before - after)]:
         changes.append(f'{label} ({len(names)}): ' + ', '.join(f'`{host}`' for host in sorted(names)[:100]))
@@ -129,17 +148,130 @@ def report_overlap(manifest):
             summary.write('\n\n'.join(changes) + '\n')
 
 
+# Expected rule target, DNS outlet and representative hosts for ordinary HTTPS.
+# Check the resulting choices so a change in the winning provider alone is harmless.
+CASES = [
+    ('DIRECT', 'system', ['localhost.weixin.qq.com']),
+    ('DIRECT', 'DIRECT', [
+        'www.baidu.com', 'www.taobao.com', 'www.bilibili.com', 'www.zhihu.com',
+        'www.apple.com.cn', 'cn.bing.com', 'www.steamchina.com', 'cdn-ali.content.steamchina.com',
+        'www.google.cn', 'cnpmjs.org', 'oemssl.cn.cdn.cloudflare.net', 'www.shanghaidisneyresort.com',
+        'www.wise.com', 'www.antdigital.com',
+        'cn.pool.ntp.org', '0.cn.pool.ntp.org', 'ntp.aliyun.com', 'ntp.tencent.com',
+        'cn.alibabacloud.com', 'account-cn.alibabacloud.com', 'oss-cn-beijing.aliyuncs.com',
+        'cos.ap-shanghai.myqcloud.com', 'cos.ap-shanghai.tencentcos.cn', 'cn-beijing.maas.qianwenaiapi.com',
+        'bcc.bj.baidubce.com', 'console.huaweicloud.com', 'obs.cn-east-3.myhuaweicloud.com',
+        'www.mihoyo.com', 'www.yuanshen.com', 'www.wps.cn', 'www.douyin.com', 'www.ctrip.com',
+    ]),
+    ('国外流量', '国外流量', [
+        'www.wikipedia.org', 'www.cloudflare.com', 'www.ieee.org', 'www.nature.com', 'pool.ntp.org',
+        'www.aliexpress.com', 'www.trip.com', 'www.alibabacloud.com', 'ecs.eu-central-1.aliyuncs.com',
+        'oss-ap-southeast-1.aliyuncs.com', 'oss-us-west-1.aliyuncs.com', 'cos.ap-singapore.myqcloud.com',
+        'cos.eu-frankfurt.tencentcos.cn', 'today.ai',
+        'bcc.hkg.baidubce.com', 'console-intl.huaweicloud.com', 'obs.ap-southeast-3.myhuaweicloud.com',
+        'www.hoyoverse.com', 'genshinimpact.com', 'honkaistarrail.com', 'zenlesszonezero.com',
+        'www.wps.com', 'cdn.ibytedtos.com', 'wetv.qq.com', 'global.market.xiaomi.com',
+    ]),
+    ('全球手动', '全球手动', ['api.ipify.org']),
+    ('国产 AI 国际版', '国产 AI 国际版', [
+        'ap-southeast-1.maas.qianwenaiapi.com', 'us-east-1.maas.qianwenaiapi.com', 'api.moonshot.ai',
+    ]),
+    ('ChatGPT', 'ChatGPT', ['api.openai.com']),
+    ('Claude', 'Claude', ['claude.ai']),
+    ('Gemini / NotebookLM', 'Gemini / NotebookLM', ['gemini.google.com']),
+    ('Google', '国外流量', ['www.google.com', 'scholar.google.cn']),
+    ('YouTube', '国外流量', ['www.youtube.com']),
+    ('GitHub', '国外流量', ['github.com']),
+    ('Apple', '国外流量', ['appleid.apple.com']),
+    ('Microsoft', '国外流量', ['www.microsoft.com', 'login.microsoftonline.com']),
+    ('游戏平台', '国外流量', ['store.steampowered.com']),
+    ('流媒体', '国外流量', ['www.netflix.com']),
+    # IANA's example.org currently has no classification. The .example TLD matches private.list.
+    ('漏网之鱼', '国外流量', ['example.org']),
+]
+
+
+def https_rules(client, domains):
+    # A domain-only connection has no IP to match. A resolving IP rule would invalidate this model.
+    for rule in client['rules']:
+        kind, value, *args = rule.split(',')
+        if kind == 'MATCH':
+            yield rule, None, value
+        elif kind == 'RULE-SET':
+            if value in domains:
+                yield rule, domains[value], args[0]
+            elif client['mrs'][value][1] != 'ipcidr' or args[1:] != ['no-resolve']:
+                raise ValueError(f'Cannot model {rule} for an unresolved host')
+        elif kind in ('DOMAIN', 'DOMAIN-SUFFIX'):
+            pattern = '+.' + value if kind == 'DOMAIN-SUFFIX' else value
+            yield rule, parse_domains(rule, [pattern]), args[0]
+        else:
+            raise ValueError(f'Unexpected HTTPS rule: {rule}')
+
+
+def dns_rules(client, domains):
+    for key, servers in client['policy']:
+        if key.lower().startswith('rule-set:'):
+            for name in key[9:].split(','):
+                yield key, domains[name], servers
+        else:
+            yield key, parse_domains(key, [key]), servers
+    yield 'nameserver', None, client['nameserver']
+
+
+def first_match(host, rules):
+    for source, patterns, target in rules:
+        if patterns is None or matches(host, patterns):
+            return source, target
+    raise ValueError(f'No fallback for {host}')
+
+
+def expected_servers(outlet):
+    if outlet == 'system':
+        return ['system']
+    hosts = ('dns.alidns.com', 'doh.pub') if outlet == 'DIRECT' else ('1.1.1.1', '8.8.8.8')
+    return [f'https://{host}/dns-query#{outlet}' for host in hosts]
+
+
+def check_routes(client, geosites):
+    domains = geosites | {name: parse_domains(name, lines) for name, lines in client['local'].items()}
+    routes = list(https_rules(client, domains))
+    policies = list(dns_rules(client, domains))
+    failures = []
+    for expected, outlet, hosts in CASES:
+        for host in hosts:
+            rule, target = first_match(host, routes)
+            key, servers = first_match(host, policies)
+            if target != expected or servers != expected_servers(outlet):
+                failures.append(f"{client['script']} {host}: expected {expected} and DNS {outlet}, "
+                                f"got {rule} and {key} -> {servers}")
+    print(f"{client['script']}: checked {sum(len(hosts) for _, _, hosts in CASES)} domain routes and DNS policies")
+    return failures
+
+
 def main():
     if not os.environ.get('CI'):
         raise SystemExit('Only run as a dedicated upstream CI check')
-    desktop, mobile = json.loads(subprocess.check_output(['node', '-e', MANIFEST], cwd=ROOT, timeout=30))
-    if desktop != mobile or len(desktop) != 38 or len({v[0] for v in desktop.values()}) != 38:
+    clients = json.loads(subprocess.check_output(['node', '-e', MANIFEST], cwd=ROOT, timeout=30))
+    desktop, mobile = clients
+    manifest = desktop['mrs']
+    if manifest != mobile['mrs'] or len(manifest) != 38 or len({v[0] for v in manifest.values()}) != 38:
         raise SystemExit('Expected the same 38 distinct MRS resources on both clients')
     with ThreadPoolExecutor(max_workers=4) as pool:
-        failures = [f'{name}: {error}' for name, error in pool.map(check, desktop.items()) if error]
+        failures = [f'{name}: {error}' for name, error in pool.map(check, manifest.items()) if error]
+    # A CDN failure must still fail the run, but the independent text audit can continue.
+    for failure in failures:
+        print(f'::error::{failure}', flush=True)
+    ref = 'https://api.github.com/repos/MetaCubeX/meta-rules-dat/git/ref/heads/meta'
+    current = json.loads(fetch_text(ref, 64 * 1024))['object']['sha']
+    if not re.fullmatch('[0-9a-f]{40}', current):
+        raise ValueError('unexpected upstream revision')
+    domains = load_geosites(current, manifest)
+    report_overlap(current, domains, manifest)
+    for client in clients:
+        failures.extend(check_routes(client, domains))
     if failures:
         raise SystemExit('\n'.join(failures))
-    report_overlap(desktop)
 
 
 if __name__ == '__main__':

@@ -37,6 +37,9 @@ if (require.main === module) {
   for (const script of SCRIPTS) for (const {label, input} of require('./compat-cases')) {
     cases.push({script, label: 'compat-' + label, input});
   }
-  for (const item of cases) item.expected = execute(item.script, item.input);
+  for (const item of cases) {
+    item.diagnostics = [];
+    item.expected = execute(item.script, item.input, {diagnostics: item.diagnostics});
+  }
   process.stdout.write(JSON.stringify(cases));
 }

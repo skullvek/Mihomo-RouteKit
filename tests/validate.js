@@ -1,7 +1,8 @@
 'use strict';
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const {SCRIPTS, FLCLASH_TRACE, fixture, readRuleList, execute} = require('./helpers');
+const {SCRIPTS, FLCLASH_TRACE, fixture, readRuleList, matchesDomain, execute} = require('./helpers');
+const snapshots = require('../src/patch-snapshots.json');
 const AI_INTERNATIONAL = '国产 AI 国际版';
 const LOCAL_DNS = new Set(['SKULL_GeminiLocal', 'SKULL_CoreProxy', 'SKULL_NtpLocal']);
 const INLINE_SKULL_PROVIDERS = new Set(['SKULL_IPCheck', 'SKULL_ChinaAIInternational', ...LOCAL_DNS]);
@@ -61,7 +62,7 @@ function references(config) {
       }
     }
   }
-  for (const urls of [dns.nameserver, ...Object.values(dns['nameserver-policy']), dns['direct-nameserver'], dns['proxy-server-nameserver']]) {
+  for (const urls of [dns.nameserver, ...Object.values(dns['nameserver-policy']), dns['default-nameserver'], dns['proxy-server-nameserver']]) {
     for (const url of urls) if (url.includes('#')) assert.ok(known.has(url.split('#')[1]), `DNS exit ${url}`);
   }
 }
@@ -93,23 +94,16 @@ for (const file of SCRIPTS) {
     assert.deepEqual(regionNames, ['香港聚合', '美国聚合']);
     const proxyOnly = ['ChatGPT', 'Claude', 'Gemini / NotebookLM', AI_INTERNATIONAL, '国外流量'];
     for (const name of [...proxyOnly, 'Google', 'GitHub', 'Microsoft', 'Apple', 'Telegram', 'X', 'YouTube', '流媒体', 'WhatsApp', '游戏平台']) {
-      const options = c['proxy-groups'].find(g => g.name === name).proxies;
+      const group = c['proxy-groups'].find(g => g.name === name);
+      assert.equal(group['default-selected'], '全球手动', name);
+      const options = group.proxies;
       assert.deepEqual(options, [
         '全球手动', '自动选择', '香港聚合', '美国聚合',
         ...(proxyOnly.includes(name) ? [] : ['DIRECT'])
       ], name);
     }
-    for (const name of proxyOnly) {
-      const group = c['proxy-groups'].find(g => g.name === name);
-      assert.ok(!group.proxies.includes('DIRECT'), name);
-      assert.equal(group['default-selected'], '全球手动', name);
-    }
     assert.deepEqual(c['proxy-groups'].slice(4, 8).map(g => g.name), proxyOnly.slice(0, 4));
     assert.equal(c['proxy-groups'].find(g => g.name === AI_INTERNATIONAL).type, 'select');
-    for (const name of ['Microsoft', 'Apple', '游戏平台']) assert.equal(c['proxy-groups'].find(g => g.name === name)['default-selected'], 'DIRECT');
-    for (const name of ['Google', 'GitHub', 'X', 'YouTube', '流媒体', 'Telegram', 'WhatsApp']) {
-      assert.equal(c['proxy-groups'].find(g => g.name === name)['default-selected'], '全球手动', name);
-    }
     for (const provider of ['SKULL_Netflix', 'SKULL_Disney', 'SKULL_PrimeVideo', 'SKULL_HBO', 'SKULL_Spotify', 'SKULL_TikTok']) {
       assert.ok(c.rules.includes(`RULE-SET,${provider},流媒体`), provider);
     }
@@ -120,12 +114,13 @@ for (const file of SCRIPTS) {
     assert.ok(c.rules.indexOf('PROCESS-NAME,WhatsApp.exe,WhatsApp') < c.rules.indexOf('RULE-SET,SKULL_OpenAI,ChatGPT'), 'process rule must precede service rules');
     assert.equal(c.rules.filter(rule => rule.endsWith(',流媒体') || rule === 'RULE-SET,SKULL_NetflixIP,流媒体,no-resolve').length, 7);
     assert.deepEqual(c['proxy-groups'].find(g => g.name === '漏网之鱼').proxies, ['国外流量', '全球手动', '自动选择', 'DIRECT']);
-    assert.ok(c.rules.includes('RULE-SET,SKULL_ChinaIP,DIRECT'));
+    assert.ok(c.rules.includes('RULE-SET,SKULL_ChinaIP,DIRECT,no-resolve'));
     assert.deepEqual(c.rules.slice(-2), ['MATCH,漏网之鱼', 'MATCH,REJECT']);
-    assert.ok(c.dns.nameserver.every(url => url.endsWith('#国外流量')));
-    assert.ok(c.dns['proxy-server-nameserver'].every(url => url.endsWith('#DIRECT')));
+    assert.deepEqual(c.dns.nameserver, ['https://1.1.1.1/dns-query#国外流量', 'https://8.8.8.8/dns-query#国外流量']);
+    assert.deepEqual(c.dns['proxy-server-nameserver'], ['https://dns.alidns.com/dns-query#DIRECT', 'https://doh.pub/dns-query#DIRECT']);
+    assert.deepEqual(c.dns['default-nameserver'], ['https://223.5.5.5/dns-query', 'https://223.6.6.6/dns-query']);
     assert.equal(c.dns['direct-nameserver-follow-policy'], true);
-    assert.ok(c.dns['direct-nameserver'].every(url => url.endsWith('#DIRECT')));
+    assert.ok(!Object.hasOwn(c.dns, 'direct-nameserver'));
   });
   test(`${file}: domestic exceptions, international services and general CN use separate DNS tiers`, () => {
     const config = execute(file, fixture('direct-proxies'));
@@ -134,25 +129,25 @@ for (const file of SCRIPTS) {
     const cn = order.indexOf('rule-set:SKULL_China');
     const local = ['AppleCN', 'MicrosoftCN', 'GamesCN', 'GamesDownloadCN'];
     const services = config.rules.slice(config.rules.indexOf('RULE-SET,SKULL_Steam,游戏平台'),
-      config.rules.indexOf('RULE-SET,SKULL_China,DIRECT')).filter(rule => !rule.endsWith(',REJECT'));
+      config.rules.indexOf('RULE-SET,SKULL_Foreign,国外流量')).filter(rule => !rule.endsWith(',REJECT'));
     assert.equal(services.length, 21);
     for (const suffix of local) {
       const key = 'rule-set:SKULL_' + suffix;
       assert.ok(order.indexOf(key) > order.indexOf('rule-set:SKULL_CustomProxy'));
-      assert.deepEqual(policy[key], config.dns['direct-nameserver']);
+      assert.deepEqual(policy[key], config.dns['proxy-server-nameserver']);
     }
     for (const name of [...services.map(rule => rule.split(',')[1]), 'SKULL_Foreign']) {
       const key = 'rule-set:' + name;
       assert.ok(order.indexOf(key) < cn && local.every(k => order.indexOf(key) > order.indexOf('rule-set:SKULL_' + k)), name);
       assert.deepEqual(policy[key], config.dns.nameserver, name);
     }
-    assert.deepEqual(policy['rule-set:SKULL_China'], config.dns['direct-nameserver']);
+    assert.deepEqual(policy['rule-set:SKULL_China'], config.dns['proxy-server-nameserver']);
     assert.equal(config.dns.fallback, undefined);
   });
 
   test(`${file}: mandatory proxy routes reject an unsupported UDP outbound before weaker matches`, () => {
     const {rules} = execute(file, fixture('direct-proxies'));
-    assert.equal(rules.length, file === SCRIPTS[0] ? 99 : 101);
+    assert.equal(rules.length, file === SCRIPTS[0] ? 98 : 100);
     const gemini = rules.filter(rule => rule.startsWith('DOMAIN-SUFFIX,') && rule.endsWith(',Gemini / NotebookLM'));
     assert.equal(gemini.length, 7);
     const guarded = [
@@ -196,41 +191,61 @@ for (const file of SCRIPTS) {
       assert.ok(keys.indexOf('+.' + domain) < keys.indexOf('rule-set:SKULL_China'));
     }
     const providers = out['rule-providers'];
-    assert.deepEqual(providers.SKULL_Lan.payload, [
-      'localhost', '+.lan', '+.local', '+.home.arpa', '+.localdomain', '+.localhost',
-      'localhost.ptlogin2.qq.com', 'localhost.sec.qq.com', 'localhost.weixin.qq.com',
-      'localhost.work.weixin.qq.com'
-    ]);
+    const lan = providers.SKULL_Lan.payload;
+    for (const host of ['localhost', 'router.lan', 'nas.local', 'nas.home.arpa', 'nas.localdomain', 'app.localhost',
+      'localhost.ptlogin2.qq.com', 'localhost.sec.qq.com', 'localhost.weixin.qq.com', 'localhost.work.weixin.qq.com',
+      'nas.internal', '2.0.0.10.in-addr.arpa', '1.0.0.127.in-addr.arpa', '2.1.168.192.in-addr.arpa',
+      '2.1.254.169.in-addr.arpa', '1.1.16.172.in-addr.arpa', '1.1.31.172.in-addr.arpa',
+      '1.1.64.100.in-addr.arpa', '1.1.127.100.in-addr.arpa', '1.d.f.ip6.arpa', '1.8.e.f.ip6.arpa',
+      '1.' + '0.'.repeat(31) + 'ip6.arpa']) assert.ok(lan.some(pattern => matchesDomain(host, pattern)), host);
+    for (const host of ['1.1.15.172.in-addr.arpa', '1.1.32.172.in-addr.arpa', '1.1.63.100.in-addr.arpa',
+      '1.1.128.100.in-addr.arpa', '8.8.8.8.in-addr.arpa', '1.0.0.2.ip6.arpa']) {
+      assert.ok(!lan.some(pattern => matchesDomain(host, pattern)), host);
+    }
     assert.deepEqual(providers.SKULL_China.payload, [
       '+.cn', '+.xn--fiqs8s', '+.xn--fiqz9s', 'www.baidu.com', 'www.taobao.com', 'www.bilibili.com',
       'www.dingtalk.com', 'weixin.qq.com', 'wx.qq.com', 'www.qq.com', 'dns.alidns.com', 'doh.pub',
-      'ntp.aliyun.com', 'ntp.tencent.com'
+      'ntp.aliyun.com', 'ntp.tencent.com', 'www.jd.com', 'www.tmall.com', 'www.alipay.com', 'www.zhihu.com',
+      'www.douyin.com', 'www.163.com', 'www.weibo.com'
     ]);
     assert.deepEqual(providers.SKULL_LanIP.payload, [
       '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8',
       '169.254.0.0/16', '172.16.0.0/12', '192.168.0.0/16',
       '224.0.0.0/4', '240.0.0.0/4', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8'
     ]);
-    const list = require('node:fs').readFileSync(require('node:path').join(__dirname, '../rules/direct.list'), 'utf8').split(/\r?\n/);
-    const fallback = providers.SKULL_CustomDirect.payload;
-    for (const domain of ['+.wise.com', '+.transferwise.com', '+.wise.us', '+.wise.jobs', '+.wi.se', '+.16688.store',
-      '+.shanghaidisneyresort.com', '+.qianwenaiapi.com']) assert.ok(fallback.includes(domain), domain);
-    for (const domain of fallback) assert.ok(list.includes(domain), domain);
+    assert.deepEqual(providers.SKULL_CustomDirect.payload, snapshots['direct.list']);
+    assert.deepEqual(providers.SKULL_CustomProxy.payload, snapshots['proxy.list']);
+    for (const host of ['+.wise.com', '+.transferwise.com', '+.wise.us', '+.wise.jobs', '+.wi.se', '+.16688.store',
+      '+.shanghaidisneyresort.com', 'cn-beijing.maas.qianwenaiapi.com']) {
+      assert.ok(providers.SKULL_CustomDirect.payload.includes(host), host);
+    }
   });
   test(`${file}: critical proxy suffix and cached-free routing agree with DNS`, () => {
     const out = execute(file, fixture('direct-proxies'));
     const position = out.rules.indexOf('DOMAIN-SUFFIX,today.ai,国外流量');
     assert.ok(position >= 0 && position < out.rules.indexOf('RULE-SET,SKULL_CustomDirect,DIRECT'));
-    assert.ok(out.rules.indexOf('RULE-SET,SKULL_Foreign,REJECT') < out.rules.indexOf('RULE-SET,SKULL_ChinaIP,DIRECT'));
+    const cn = out.rules.indexOf('RULE-SET,SKULL_China,DIRECT');
+    assert.equal(out.rules[cn - 1], 'RULE-SET,SKULL_Foreign,REJECT');
+    assert.ok(cn < out.rules.indexOf('RULE-SET,SKULL_ChinaIP,DIRECT,no-resolve'));
     const policy = expandedPolicy(out);
     const keys = Object.keys(policy);
     assert.ok(keys.includes('+.today.ai') && keys.indexOf('+.today.ai') < keys.indexOf('rule-set:SKULL_CustomDirect'));
     assert.deepEqual(policy['+.today.ai'], policy['rule-set:SKULL_CustomProxy']);
     const providers = out['rule-providers'];
     assert.ok(providers.SKULL_CustomProxy.payload.includes('+.qoder.com'));
-    assert.ok(providers.SKULL_CustomProxy.payload.includes('+.antdigital.com'));
-    assert.ok(providers.SKULL_OpenAI.payload.includes('+.chatgpt.com'));
-    assert.ok(providers.SKULL_Claude.payload.includes('+.claude.ai'));
+    assert.ok(providers.SKULL_CustomDirect.payload.includes('+.antdigital.com'));
+    assert.ok(!providers.SKULL_CustomProxy.payload.includes('+.antdigital.com'));
+    for (const [name, hosts] of [
+      ['OpenAI', ['chatgpt.com', 'sora.com', 'openai.com.cdn.cloudflare.net', 'voice.chatgpt.livekit.cloud']],
+      ['Claude', ['claude.ai', 'claude.dev', 'claude.site', 'claudemcpcontent.com']],
+      ['Gemini', ['notebooklm.googleapis.com', 'geminiweb-pa.clients.google.com', 'cloudcode-pa.googleapis.com']]
+    ]) {
+      const {payload} = providers['SKULL_' + name];
+      for (const host of hosts) assert.ok(payload.some(pattern => matchesDomain(host, pattern)), host);
+      for (const shared of ['other.googleapis.com', 'other.livekit.cloud', 'other.cdn.cloudflare.net']) {
+        assert.ok(!payload.some(pattern => matchesDomain(shared, pattern)), shared);
+      }
+    }
   });
   test(`${file}: domestic AI international endpoints use an independent local route and DNS policy`, () => {
     const out = execute(file, fixture('direct-proxies'));
@@ -263,8 +278,8 @@ for (const file of SCRIPTS) {
     });
     const rules = out.rules;
     const position = rules.indexOf('RULE-SET,SKULL_IPCheck,全球手动');
-    const previous = 'AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT';
-    assert.ok(position > rules.indexOf(previous));
+    const ntp = rules.indexOf('DOMAIN-SUFFIX,cn.pool.ntp.org,DIRECT');
+    assert.ok(ntp >= 0 && position > ntp);
     assert.equal(rules[position + 1], 'RULE-SET,SKULL_IPCheck,REJECT');
     for (const other of ['SKULL_CustomDirect', 'SKULL_CustomProxy', 'SKULL_China', 'SKULL_Foreign']) {
       assert.ok(rules.findIndex(rule => rule.startsWith(`RULE-SET,${other},`)) > position, other);
@@ -375,7 +390,7 @@ for (const file of SCRIPTS) {
   test(`${file}: custom patches preserve LAN and AI priority`, () => {
     const c = execute(file, fixture('direct-proxies'));
     const index = name => c.rules.findIndex(rule => rule.startsWith('RULE-SET,' + name + ','));
-    const order = ['SKULL_Lan', 'SKULL_OpenAI', 'SKULL_Claude', 'SKULL_Gemini', 'SKULL_CustomDirect', 'SKULL_CustomProxy', 'SKULL_AppleCN', 'SKULL_China', 'SKULL_Foreign'];
+    const order = ['SKULL_Lan', 'SKULL_OpenAI', 'SKULL_Claude', 'SKULL_Gemini', 'SKULL_CustomDirect', 'SKULL_CustomProxy', 'SKULL_AppleCN', 'SKULL_Foreign', 'SKULL_China'];
     for (let i = 1; i < order.length; i++) assert.ok(index(order[i]) > index(order[i - 1]), order[i]);
     assert.ok(c.rules.includes('RULE-SET,SKULL_CustomDirect,DIRECT'));
     assert.ok(c.rules.includes('RULE-SET,SKULL_CustomProxy,国外流量'));
@@ -386,6 +401,8 @@ for (const file of SCRIPTS) {
       assert.equal(p.behavior, 'domain'); assert.equal(p.format, 'text');
       assert.equal(p.url, 'https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/rules/' + leaf);
       assert.equal(p.proxy, '国外流量');
+      const prefix = name === 'SKULL_FakeIPFilter' ? 'custom-' : 'custom-v2-';
+      assert.equal(p.path, './ruleset/skull/' + prefix + leaf);
     }
   });
   test(`${file}: Fake-IP patch keeps static fallback and blacklist inheritance`, () => {
@@ -393,7 +410,7 @@ for (const file of SCRIPTS) {
     input.dns = {'fake-ip-filter': ['+.airport.example', '*.lan', 'rule-set:SKULL_FakeIPFilter']};
     const filter = execute(file, input).dns['fake-ip-filter'];
     for (const value of ['rule-set:SKULL_FakeIPFilter', '+.airport.example', '*.lan', '*.local', '*.localdomain',
-      '+.home.arpa', 'localhost.sec.qq.com', 'localhost.weixin.qq.com', 'localhost.work.weixin.qq.com', 'time.*.com', 'time.*.org',
+      '*.internal', '+.home.arpa', 'localhost.sec.qq.com', 'localhost.weixin.qq.com', 'localhost.work.weixin.qq.com', 'time.*.com', 'time.*.org',
       'ntp.*.org', '+.pool.ntp.org', '+.ntp.org.cn']) assert.ok(filter.includes(value), value);
     assert.equal(filter.filter(x => x === 'rule-set:SKULL_FakeIPFilter').length, 1);
     for (const mode of ['whitelist', 'rule']) {
@@ -529,26 +546,26 @@ for (const file of SCRIPTS) {
     assert.equal(out['sub-rules'].legacy[0], 'DOMAIN,legacy.example,' + alias.name);
     references(out);
   });
-  test(`${file}: NTP routing overrides foreign classification after AI protection`, () => {
+  test(`${file}: only the China NTP pool gets a fixed direct route after AI protection`, () => {
     for (const name of ['direct-proxies', 'provider-only', 'mixed-provider']) {
       const c = execute(file, fixture(name));
-      const ntpDomain = c.rules.indexOf('DOMAIN-SUFFIX,pool.ntp.org,DIRECT');
-      const ntpPort = c.rules.indexOf('AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT');
+      const ntp = c.rules.indexOf('DOMAIN-SUFFIX,cn.pool.ntp.org,DIRECT');
       const foreign = c.rules.indexOf('RULE-SET,SKULL_Foreign,国外流量');
-      assert.ok(ntpDomain >= 0, 'pool.ntp.org and its subdomains must have a direct route');
-      assert.ok(ntpPort >= 0, 'UDP/123 must have a direct route even without a hostname');
+      assert.ok(ntp >= 0 && ntp < foreign);
       for (const provider of ['SKULL_OpenAI', 'SKULL_Claude', 'SKULL_Gemini']) {
         const ai = c.rules.findIndex(rule => rule.startsWith('RULE-SET,' + provider + ','));
-        assert.ok(ai < ntpDomain && ai < ntpPort, provider + ': AI protection must win');
+        assert.ok(ai >= 0 && ai < ntp, provider + ': AI protection must win');
       }
-      assert.ok(ntpDomain < foreign && ntpPort < foreign, 'NTP must precede foreign domains');
-      assert.ok(!c.rules.includes('DST-PORT,123,DIRECT'), 'TCP/123 must not be bypassed');
-      assert.ok(!c.rules.includes('NETWORK,UDP,DIRECT'), 'other UDP traffic must keep normal routing');
+      assert.ok(!c.rules.includes('DOMAIN-SUFFIX,pool.ntp.org,DIRECT'));
+      assert.ok(!c.rules.some(rule => rule.includes('DST-PORT,123') && rule.endsWith(',DIRECT')));
+      assert.ok(!c.rules.includes('NETWORK,UDP,DIRECT'));
     }
   });
-  test(`${file}: NTP DNS uses domestic direct resolvers with real IP compatibility`, () => {
+  test(`${file}: China NTP DNS uses domestic DoH while all pools get real IPs`, () => {
     const c = execute(file, fixture('provider-only'));
-    assert.deepEqual(expandedPolicy(c)['+.pool.ntp.org'], [
+    const policy = expandedPolicy(c);
+    assert.equal(policy['+.pool.ntp.org'], undefined);
+    assert.deepEqual(policy['+.cn.pool.ntp.org'], [
       'https://dns.alidns.com/dns-query#DIRECT',
       'https://doh.pub/dns-query#DIRECT'
     ]);
@@ -563,7 +580,7 @@ for (const file of SCRIPTS.slice(1)) {
     assert.deepEqual(c.rules.slice(ipCheck - 2, ipCheck), [
       FLCLASH_TRACE + ',全球手动', FLCLASH_TRACE + ',REJECT'
     ]);
-    assert.equal(c.rules[ipCheck - 3], 'AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT');
+    assert.equal(c.rules[ipCheck - 3], 'DOMAIN-SUFFIX,cn.pool.ntp.org,DIRECT');
     assert.deepEqual(c.rules.filter(rule => rule.includes('cloudflare.com')), [
       FLCLASH_TRACE + ',全球手动', FLCLASH_TRACE + ',REJECT'
     ]);
@@ -603,7 +620,7 @@ test('Clash Verge Rev / FlClash: defaults agree except FlClash inner IP probe ro
     assert.deepEqual(SKULL_GeminiLocal.payload, a.rules.filter(rule => rule.startsWith('DOMAIN-SUFFIX,') &&
       rule.endsWith(',Gemini / NotebookLM')).map(rule => '+.' + rule.split(',')[1]));
     assert.deepEqual(SKULL_CoreProxy.payload, ['+.today.ai']);
-    assert.deepEqual(SKULL_NtpLocal.payload, ['+.pool.ntp.org']);
+    assert.deepEqual(SKULL_NtpLocal.payload, ['+.cn.pool.ntp.org']);
     assert.ok(Object.keys(b.dns['nameserver-policy']).every(key => key.startsWith('rule-set:') || key.startsWith('+.')));
     const desktop = expandedPolicy(a);
     const sharedPolicy = b.dns['nameserver-policy'];
@@ -639,17 +656,13 @@ test('platform TUN ownership preserved', () => {
 });
 
 test('self-maintained rule files match their domain/text provider declarations', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const {ROOT} = require('./helpers');
   const config = execute(SCRIPTS[0], fixture('direct-proxies'));
   const lists = {};
   for (const [name, p] of Object.entries(config['rule-providers'])) {
     if (!p.url?.startsWith('https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/rules/')) continue;
-    const relative = new URL(p.url).pathname.split('/main/')[1];
-    assert.ok(relative && relative.startsWith('rules/'));
-    const text = fs.readFileSync(path.join(ROOT, relative), 'utf8');
-    const rules = text.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'));
+    const leaf = new URL(p.url).pathname.split('/main/rules/')[1];
+    assert.ok(leaf && !leaf.includes('/'));
+    const rules = readRuleList(leaf);
     assert.equal(new Set(rules).size, rules.length, name + ': duplicate domains');
     for (const domain of rules) {
       // Deliberately restrict manual lists to exact names / apex-and-subdomain suffixes.
@@ -662,11 +675,13 @@ test('self-maintained rule files match their domain/text provider declarations',
   }
   assert.deepEqual(Object.keys(lists).sort(), ['SKULL_CustomDirect', 'SKULL_CustomProxy', 'SKULL_FakeIPFilter']);
   const base = value => value.replace(/^\+\./, '');
-  for (const direct of lists.SKULL_CustomDirect) {
-    for (const proxy of lists.SKULL_CustomProxy) {
-      const a = base(direct), b = base(proxy);
-      const conflict = a === b || (direct.startsWith('+.') && b.endsWith('.' + a)) || (proxy.startsWith('+.') && a.endsWith('.' + b));
-      assert.ok(!conflict, `conflicting direct/proxy patches: ${direct} / ${proxy}`);
+  // Each HTTP provider can refresh while the other still uses its offline snapshot.
+  const directRules = new Set([...lists.SKULL_CustomDirect, ...snapshots['direct.list']]);
+  const proxyRules = new Set([...lists.SKULL_CustomProxy, ...snapshots['proxy.list']]);
+  for (const direct of directRules) {
+    for (const proxy of proxyRules) {
+      const conflict = matchesDomain(base(direct), proxy) || matchesDomain(base(proxy), direct);
+      assert.ok(!conflict, 'conflicting direct/proxy patches: ' + direct + ' / ' + proxy);
     }
   }
 });
@@ -707,28 +722,23 @@ test('domestic AI international list covers verified endpoints without taking ov
   for (const host of ['www.workbuddy.ai', 'www.codebuddy.ai', 'code.minimax.io', 'platform.minimax.io', 'api.minimax.io',
     'api-us.minimax.io', 'api-uw.minimax.io', 'account.minimax.io', 'agent.minimax.io', 'minimax.io', 'www.minimax.io',
     'design.minimax.io', 'api1.qoder.sh', 'chat.qwen.ai', 'api.z.ai', 'api.moonshot.ai', 'coding-intl.dashscope.aliyuncs.com',
+    'ap-southeast-1.maas.qianwenaiapi.com', 'us-east-1.maas.qianwenaiapi.com',
     'api.coze.com', 'www.trae.ai']) assert.ok(unique.has(host), host);
   for (const host of ['workbuddy.cn', 'copilot.tencent.com', 'code.minimaxi.com', 'api.minimaxi.com', 'api.minimax.chat',
     'account.minimax.cn', 'agent.minimax.cn', 'agent.minimaxi.com', 'filecdn.minimax.chat', 'file.cdn.minimax.io',
     'qoder.cn', 'api.moonshot.cn', 'www.kimi.com', 'open.bigmodel.cn', 'zchat.z.ai', 'chatglm.cn', 'trae.cn', 'www.coze.cn',
     'aliyuncs.com', 'dashscope.aliyuncs.com', 'coding.dashscope.aliyuncs.com', 'mchost.guru', 'trae-api-cn.mchost.guru',
     'byteintlapi.com', 'tencent.com', 'tencentcloud.com', 'qwencloudapi.com', 'cn-beijing.maas.qwencloudapi.com',
+    'qianwenaiapi.com', 'maas.qianwenaiapi.com', 'cn-beijing.maas.qianwenaiapi.com', 'token-plan.maas.qianwenaiapi.com',
     'cn-hongkong.maas.qwencloudapi.com', 'today.ai', 'chatgpt.com', 'claude.ai', 'api.ipify.org']) {
     assert.ok(!unique.has(host), host);
   }
 });
 
 test('international patches cover overseas services without capturing domestic siblings or shared parents', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const {ROOT} = require('./helpers');
-  const read = leaf => fs.readFileSync(path.join(ROOT, 'rules', leaf), 'utf8')
-    .split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'));
-  const matchesHost = (host, entries) => entries.some(entry => entry.startsWith('+.')
-    ? host === entry.slice(2) || host.endsWith('.' + entry.slice(2))
-    : host === entry);
-  const proxy = read('proxy.list');
-  const direct = read('direct.list');
+  const matchesHost = (host, entries) => entries.some(pattern => matchesDomain(host, pattern));
+  const proxy = readRuleList('proxy.list');
+  const direct = readRuleList('direct.list');
   const overseas = [
     'www.workbuddy.ai', 'www.codebuddy.ai', 'qoder.com', 'api1.qoder.sh',
     'chat.qwen.ai', 'chat.qwenlm.ai', 'qwenlm.io', 'chat.z.ai', 'api.z.ai',
@@ -738,17 +748,20 @@ test('international patches cover overseas services without capturing domestic s
     'www.wps.com', 'www.wpsoffice.com', 'voovmeeting.com', 'app.klingai.com',
     'wetv.vip', 'iq.com', 'www.bilibili.tv', 'joox.com',
     'video.tiktokrow-cdn.com', 'pikpakdrive.com', 'pikpak.me',
-    'www.alibabacloud.com', 'console.tencentcloud.com',
+    'www.alibabacloud.com', 'ecs.console.alibabacloud.com', 'console.tencentcloud.com',
+    'ap-southeast-1.maas.qianwenaiapi.com', 'us-east-1.maas.qianwenaiapi.com',
+    'ecs.eu-central-1.aliyuncs.com', 'kms.ap-southeast-1.aliyuncs.com', 'kms.cn-hongkong.aliyuncs.com',
+    'bucket.oss-ap-southeast-1.aliyuncs.com', 'bucket.cn-hongkong.oss.aliyuncs.com',
+    'bucket.cos.eu-frankfurt.tencentcos.cn', 'cos.ap-singapore.myqcloud.com',
+    'console-intl.huaweicloud.com', 'ecs.ap-southeast-3.myhuaweicloud.com', 'bucket.obs.la-south-2.myhuaweicloud.com',
+    'bcc.hkg.baidubce.com', 'cfs.hkg.baidubce.com',
+    'wetv.qq.com', 'www.aliexpress.com', 'www.trip.com', 'cdn.ibytedtos.com', 'global.market.xiaomi.com',
     'dashscope-intl.aliyuncs.com', 'dashscope-us.aliyuncs.com',
     'llm-example.ap-southeast-1.maas.aliyuncs.com',
     'llm-example.ap-northeast-1.maas.aliyuncs.com'
   ];
   for (const host of overseas) {
     assert.ok(matchesHost(host, proxy), host + ': overseas exception missing');
-    assert.ok(!matchesHost(host, direct), host + ': earlier direct patch must not win');
-  }
-  for (const host of ['antdigital.com', 'www.antdigital.com']) {
-    assert.ok(matchesHost(host, proxy), host + ': Ant Digital patch missing');
     assert.ok(!matchesHost(host, direct), host + ': earlier direct patch must not win');
   }
   const unpatched = [
@@ -758,6 +771,9 @@ test('international patches cover overseas services without capturing domestic s
     'mchost.guru', 'unrelated.mchost.guru', 'aliyuncs.com', 'oss-cn-beijing.aliyuncs.com',
     'dashscope.aliyuncs.com', 'llm-example.cn-beijing.maas.aliyuncs.com',
     'tencentcloudapi.com', 'cvm.tencentcloudapi.com', 'cloud.tencent.com',
+    'bucket.oss-cn-hangzhou.aliyuncs.com', 'cos.ap-guangzhou.myqcloud.com', 'bucket.cos.ap-beijing.tencentcos.cn',
+    'ecs.cn-north-4.myhuaweicloud.com', 'bucket.obs.cn-east-3.myhuaweicloud.com', 'bcc.bj.baidubce.com',
+    'bucket.cos.ap-singapore.myqcloud.com.example', 'other.ecs.eu-central-1.aliyuncs.com',
     'evilworkbuddy.ai', 'workbuddy.ai.example.com',
     'not-ap-southeast-1.maas.aliyuncs.com', 'dashscope-intl.aliyuncs.com.example.com',
     'sub.trae-api-sg.mchost.guru'
@@ -767,9 +783,9 @@ test('international patches cover overseas services without capturing domestic s
     assert.ok(matchesHost(host, proxy) && !matchesHost(host, direct), host);
   }
   const mustBeDirect = ['shanghaidisneyresort.com', 'wise.com', 'api.wise.com', 'transferwise.com', 'wise.us', 'wise.jobs', 'wi.se',
-    // Qwen AI platform: absent from upstream cn, so without this patch it falls to ChinaIP and foreign DoH.
-    'qianwenaiapi.com', 'cn-beijing.maas.qianwenaiapi.com', 'maas.qianwenaiapi.com',
-    'token-plan.maas.qianwenaiapi.com', 'ap-southeast-1.maas.qianwenaiapi.com', 'us-east-1.maas.qianwenaiapi.com'];
+    'antdigital.com', 'www.antdigital.com', 'cn.alibabacloud.com', 'account-cn.alibabacloud.com',
+    'www.google.cn', 'fonts.gstatic.cn', 'registry.cnpmjs.org', 'ntp.aliyun.com', 'ntp.tencent.com',
+    'qianwenaiapi.com', 'cn-beijing.maas.qianwenaiapi.com', 'maas.qianwenaiapi.com', 'token-plan.maas.qianwenaiapi.com'];
   for (const host of mustBeDirect) {
     assert.ok(matchesHost(host, direct), host + ': direct exception must bypass the proxy');
     assert.ok(!matchesHost(host, proxy), host + ': direct exception must not be captured by the proxy patch');
@@ -777,25 +793,18 @@ test('international patches cover overseas services without capturing domestic s
 });
 
 test('self-maintained patches never cover shared infrastructure parents', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const {ROOT} = require('./helpers');
-  const read = (leaf) => fs.readFileSync(path.join(ROOT, 'rules', leaf), 'utf8')
-    .split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
   const sharedParents = [
     'mchost.guru', 'aliyuncs.com', 'tencentcloudapi.com', 'cloudfront.net', 'amazonaws.com',
+    'myqcloud.com', 'tencentcos.cn', 'oss.aliyuncs.com', 'maas.aliyuncs.com', 'akamaized.net',
+    'huaweicloud.com', 'myhuaweicloud.com', 'baidubce.com', 'bcebos.com',
     'googleapis.com', 'googleusercontent.com', 'gstatic.com', 'cloudflare.com', 'jsdelivr.net',
     'fastly.net', 'github.com', 'githubusercontent.com', 'apple.com', 'icloud.com',
     'microsoft.com', 'tencent.com', 'qq.com', 'baidu.com', 'bilibili.com', 'taobao.com', 'jd.com'
   ];
-  const covers = (entry, host) => {
-    const base = entry.replace(/^\+\./, '');
-    return entry.startsWith('+.') ? host === base || host.endsWith('.' + base) : host === base;
-  };
   for (const leaf of ['proxy.list', 'direct.list']) {
-    for (const entry of read(leaf)) {
+    for (const entry of new Set([...readRuleList(leaf), ...snapshots[leaf]])) {
       for (const parent of sharedParents) {
-        assert.ok(!covers(entry, parent), `${leaf}: ${entry} must not cover shared parent ${parent}`);
+        assert.ok(!matchesDomain(parent, entry), `${leaf}: ${entry} must not cover shared parent ${parent}`);
       }
     }
   }

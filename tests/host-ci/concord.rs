@@ -64,15 +64,16 @@ fn config_contracts(profile: &Profile, config: &Value) {
     assert_eq!(dns.fake_ip_range.unwrap().prefix, 16);
     assert_eq!(dns.fake_ip_filter, strings(&config["dns"]["fake-ip-filter"]));
     assert!(dns.fallback.is_empty());
+    assert!(dns.direct_nameserver.is_empty());
     for (actual, field) in [
         (&dns.nameserver, "nameserver"),
         (&dns.default_nameserver, "default-nameserver"),
-        (&dns.direct_nameserver, "direct-nameserver"),
         (&dns.proxy_server_nameserver, "proxy-server-nameserver"),
     ] {
         upstreams(actual, &config["dns"][field]);
     }
     assert!(dns.nameserver.iter().all(|up| up.proxy.as_deref() == Some("国外流量") && up.scheme == UpstreamScheme::Https));
+    assert!(dns.default_nameserver.iter().all(|up| up.scheme == UpstreamScheme::Https && up.is_pure_ip()));
     assert!(dns.proxy_server_nameserver.iter().all(|up| up.proxy.as_deref() == Some("DIRECT")));
     let policies = config["dns"]["nameserver-policy"].as_object().unwrap();
     assert_eq!(dns.nameserver_policy.len(), policies.len());
@@ -260,6 +261,7 @@ fn main() {
             for (provider, behavior, entry) in [
                 ("SKULL_GitHub", Behavior::Domain, "replacement.example"),
                 ("SKULL_China", Behavior::Domain, "new-domestic.example"),
+                ("SKULL_CustomDirect", Behavior::Domain, "+.qianwenaiapi.com"),
                 ("SKULL_LanIP", Behavior::IpCidr, "192.0.2.5/32"),
             ] {
                 let parsed = RuleSet::from_entries(behavior, [entry], &env);
@@ -271,6 +273,9 @@ fn main() {
                 json!({"host":"replacement.example", "target":"GitHub"}),
                 json!({"host":"fallback-only.cn", "target":"漏网之鱼"}),
                 json!({"host":"new-domestic.example", "target":"DIRECT"}),
+                json!({"host":"cn-beijing.maas.qianwenaiapi.com", "target":"DIRECT"}),
+                json!({"host":"ap-southeast-1.maas.qianwenaiapi.com", "target":"国产 AI 国际版"}),
+                json!({"host":"us-east-1.maas.qianwenaiapi.com", "target":"REJECT", "network":"udp", "skip":"国产 AI 国际版"}),
                 json!({"host":"", "ip":"192.168.1.1", "target":"漏网之鱼"}),
                 json!({"host":"", "ip":"192.0.2.5", "target":"DIRECT"}),
             ] {

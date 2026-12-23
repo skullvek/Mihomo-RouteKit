@@ -74,6 +74,11 @@ async function runCheck(configPath, directory) {
 // Replace remote rules with tiny file-backed synthetic rule sets; no geodata downloads.
 function fullConfig(output, directory, origin) {
   const out = clone(output);
+  // Runtime copies replace upstream addresses with loopback servers. Check the original first.
+  assert.deepEqual(out.dns['default-nameserver'], ['https://223.5.5.5/dns-query', 'https://223.6.6.6/dns-query']);
+  assert.ok(!Object.hasOwn(out.dns, 'direct-nameserver'));
+  assert.equal(out.dns['direct-nameserver-follow-policy'], true);
+  assert.ok(!Object.hasOwn(out.dns, 'fallback'));
   Object.assign(out, {port: 0, 'socks-port': 0, 'mixed-port': 0, 'redir-port': 0, 'tproxy-port': 0,
     'allow-lan': false, 'bind-address': '127.0.0.1', 'external-controller': '',
     'geo-auto-update': false, 'log-level': 'info', tun: {enable: false}, ntp: {enable: false}});
@@ -241,11 +246,11 @@ async function main() {
         await runtime(item, config, directory);
         console.log(`${script}: ${item.label}: -t success marker + runtime assertions passed`);
       }
-      directAvailable = false;
       const directory = path.join(artifacts, index + '-routing');
       fs.mkdirSync(directory);
       const tools = {binary, fullConfig, reservePort, request, eventually, stop};
       await routingRuntime(script, directory, origin, () => { directAvailable = true; }, tools);
+      directAvailable = false;
       console.log(`${script}: UDP routing, DNS policy and rule provider fallback + refresh passed`);
       const fakeIp = path.join(artifacts, index + '-fake-ip');
       fs.mkdirSync(fakeIp);

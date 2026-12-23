@@ -4,7 +4,7 @@
 // @client flclash
 // FlClash 扩展脚本（Android / Windows / macOS / Linux）
 // @endclient
-// Version: 2026.12.22-r1
+// Version: 2026.12.23-r1
 // 生成自 src/routekit.js.in；维护者请使用 scripts/sync-scripts.js。
 // 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；地区聚合（自动测速 + 手动节点，按订阅实际地区动态出现）。
 // @client cvr
@@ -492,10 +492,10 @@ function main(config) {
   const domainProvider = (file, payload) => httpProvider("domain", "mrs", file, DOMAIN_BASE + file, payload);
   const ipProvider = (file, payload) => httpProvider("ipcidr", "mrs", "ip-" + file, IP_BASE + file, payload);
 
-  // Raw 补丁支持独立热更新。
+  // Raw 补丁支持独立热更新。本次跨表迁移的两份清单用新路径隔离旧缓存。
   const CUSTOM_RULE_BASE = "https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/rules/";
   const customDomainProvider = (file, payload) => {
-    const prefix = "custom-";
+    const prefix = file === "fake-ip-filter.list" ? "custom-" : "custom-v2-";
     return httpProvider("domain", "text", prefix + file, CUSTOM_RULE_BASE + file, payload);
   };
 
@@ -515,15 +515,13 @@ function main(config) {
   const CHINA_AI_INTERNATIONAL_GROUP = "国产 AI 国际版";
   const GEMINI_GROUP = "Gemini / NotebookLM";
   const PROXY_OPTIONS = ["全球手动", "自动选择", ...REGION_GROUPS];
-  const proxyOnlySelect = (name, icon) => ({
-    ...select(name, icon, PROXY_OPTIONS),
+  const SERVICE_OPTIONS = [...PROXY_OPTIONS, "DIRECT"];
+  const withManualDefault = (name, icon, options) => ({
+    ...select(name, icon, options),
     "default-selected": "全球手动"
   });
-  const SERVICE_OPTIONS = [...PROXY_OPTIONS, "DIRECT"];
-  const serviceSelect = (name, icon, defaultSelected = "全球手动") => ({
-    ...select(name, icon, SERVICE_OPTIONS),
-    "default-selected": defaultSelected
-  });
+  const proxyOnlySelect = (name, icon) => withManualDefault(name, icon, PROXY_OPTIONS);
+  const serviceSelect = (name, icon) => withManualDefault(name, icon, SERVICE_OPTIONS);
 
   config["proxy-groups"] = [
     // 1. 基础策略
@@ -580,10 +578,9 @@ function main(config) {
     serviceSelect("流媒体", ICON.media),
     serviceSelect("Telegram", ICON.telegram),
     serviceSelect("WhatsApp", ICON.whatsapp),
-    // Microsoft / Apple / 游戏平台首次默认 DIRECT，其余七个服务组默认「全球手动」。
-    serviceSelect("Microsoft", ICON.microsoft, "DIRECT"),
-    serviceSelect("Apple", ICON.apple, "DIRECT"),
-    serviceSelect("游戏平台", ICON.games, "DIRECT"),
+    serviceSelect("Microsoft", ICON.microsoft),
+    serviceSelect("Apple", ICON.apple),
+    serviceSelect("游戏平台", ICON.games),
 
     // 4. 地区聚合：聚合组 = 地区自动测速 + 该地区全部节点
     //    只有订阅里存在节点的地区才建组，空地区不再占用主界面。
@@ -597,7 +594,7 @@ function main(config) {
     "ai.google.dev", "generativelanguage.googleapis.com", "gemini.google.com", "gemini.google"
   ];
   const CRITICAL_PROXY_SUFFIXES = ["today.ai"];
-  const NTP_SUFFIXES = ["pool.ntp.org"];
+  const NTP_SUFFIX = "cn.pool.ntp.org";
 
   // ---------- 5. Rule Providers ----------
 // @client cvr
@@ -607,36 +604,31 @@ function main(config) {
   });
 // @endclient
   const customRuleProviders = {
-    // 无缓存且下载失败时保留必须直连的域名；规则文件仍由内核正常更新。
+    // 无有效缓存且下载失败时使用发布快照；有效缓存或下载会替换整个 payload。
     SKULL_CustomDirect: customDomainProvider("direct.list", [
-      "+.wise.com", "+.transferwise.com", "+.wise.us", "+.wise.jobs", "+.wi.se", "+.16688.store",
-      "+.shanghaidisneyresort.com", "+.qianwenaiapi.com"
+      // @payload direct.list
     ]),
-    // 随脚本发布的代理补丁快照：无有效缓存且下载失败时仍可纠正已知误判。
-    // 此 payload 不是在线列表的并集；有效缓存/下载按 Mihomo 语义替换它。
     SKULL_CustomProxy: customDomainProvider("proxy.list", [
-      "+.workbuddy.ai", "+.codebuddy.ai", "+.qoder.com", "+.qoder.sh",
-      "+.qwen.ai", "+.qwenlm.ai", "+.qwenlm.io", "+.z.ai",
-      "+.minimax.io", "+.moonshot.ai", "+.trae.ai", "+.traeapi.us",
-      "trae-api-sg.mchost.guru", "+.coze.com", "+.cozecdn.com", "+.larksuite.com",
-      "+.larksuitecdn.com", "+.larkoffice.com", "+.wps.com", "+.wpsoffice.com",
-      "+.voovmeeting.com", "+.klingai.com", "+.wetv.vip", "+.iq.com",
-      "+.bilibili.tv", "+.joox.com", "+.tiktokrow-cdn.com", "+.pikpakdrive.com",
-      "+.pikpak.me", "+.alibabacloud.com", "+.tencentcloud.com", "dashscope-intl.aliyuncs.com",
-      "dashscope-us.aliyuncs.com", "+.ap-southeast-1.maas.aliyuncs.com",
-      "+.ap-northeast-1.maas.aliyuncs.com", "+.today.ai", "+.antdigital.com"
+      // @payload proxy.list
     ]),
     SKULL_FakeIPFilter: customDomainProvider("fake-ip-filter.list"),
 
     SKULL_Lan: domainProvider("private.mrs", [
       "localhost", "+.lan", "+.local", "+.home.arpa", "+.localdomain", "+.localhost",
       "localhost.ptlogin2.qq.com", "localhost.sec.qq.com", "localhost.weixin.qq.com",
-      "localhost.work.weixin.qq.com"
+      "localhost.work.weixin.qq.com", "+.internal",
+      // 私网、共享地址、链路本地与回环地址的反向解析仅交给局域网 DNS。
+      "+.10.in-addr.arpa", "+.127.in-addr.arpa", "+.168.192.in-addr.arpa", "+.254.169.in-addr.arpa",
+      ...Array.from({ length: 16 }, (_, i) => `+.${i + 16}.172.in-addr.arpa`),
+      ...Array.from({ length: 64 }, (_, i) => `+.${i + 64}.100.in-addr.arpa`),
+      "+.c.f.ip6.arpa", "+.d.f.ip6.arpa", "+.8.e.f.ip6.arpa", "+.9.e.f.ip6.arpa", "+.a.e.f.ip6.arpa", "+.b.e.f.ip6.arpa",
+      "1." + "0.".repeat(31) + "ip6.arpa"
     ]),
     SKULL_China: domainProvider("cn.mrs", [
       "+.cn", "+.xn--fiqs8s", "+.xn--fiqz9s", "www.baidu.com", "www.taobao.com", "www.bilibili.com",
       "www.dingtalk.com", "weixin.qq.com", "wx.qq.com", "www.qq.com", "dns.alidns.com", "doh.pub",
-      "ntp.aliyun.com", "ntp.tencent.com"
+      "ntp.aliyun.com", "ntp.tencent.com", "www.jd.com", "www.tmall.com", "www.alipay.com", "www.zhihu.com",
+      "www.douyin.com", "www.163.com", "www.weibo.com"
     ]),
     SKULL_Foreign: domainProvider("geolocation-!cn.mrs"),
 
@@ -644,16 +636,22 @@ function main(config) {
       "+.openai.com", "+.chatgpt.com", "+.oaistatic.com", "+.oaiusercontent.com", "+.oaistatsig.com",
       "openaiapi-site.azureedge.net", "openaiassets.blob.core.windows.net",
       "openaicom-api-bdcpf8c6d2e9atf6.z01.azurefd.net", "openaicomproductionae4b.blob.core.windows.net",
-      "production-openaicom-storage.azureedge.net"
+      "production-openaicom-storage.azureedge.net", "+.chat.com", "+.sora.com", "+.chatgpt.livekit.cloud",
+      "+.openai.com.cdn.cloudflare.net", "openaicom.imgix.net"
     ]),
     SKULL_Claude: domainProvider("anthropic.mrs", [
-      "+.anthropic.com", "+.claude.ai", "+.claude.com", "+.claudeusercontent.com", "+.claude.app"
+      "+.anthropic.com", "+.claude.ai", "+.claude.com", "+.claudeusercontent.com", "+.claude.app",
+      "+.claude.dev", "+.claude.site", "+.claude.new", "+.claudemcpclient.com", "+.claudemcpcontent.com"
     ]),
-    SKULL_Gemini: domainProvider("google-gemini.mrs"),
+    SKULL_Gemini: domainProvider("google-gemini.mrs", [
+      "geminiweb-pa.clients.google.com", "geminiweb-pa.clients6.google.com", "notebooklm-pa.googleapis.com",
+      "notebooklm.googleapis.com", "cloudcode-pa.googleapis.com", "cloudaicompanion.googleapis.com",
+      "alkalimakersuite-pa.clients.google.com", "alkalimakersuite-pa.clients6.google.com", "+.gemini.gstatic.com"
+    ]),
 // @client cvr
     SKULL_GeminiLocal: inlineSuffixes(GEMINI_SUFFIXES),
     SKULL_CoreProxy: inlineSuffixes(CRITICAL_PROXY_SUFFIXES),
-    SKULL_NtpLocal: inlineSuffixes(NTP_SUFFIXES),
+    SKULL_NtpLocal: inlineSuffixes([NTP_SUFFIX]),
 // @endclient
 
     SKULL_Google: domainProvider("google.mrs"),
@@ -1257,7 +1255,7 @@ function main(config) {
   // ---------- 6. 分流规则 ----------
   // 内核会跳过不支持 UDP 的出站，紧随其后的同条件规则负责拒绝。
   const requireProxy = (condition, group, params = "") => [`${condition},${group}${params}`, `${condition},REJECT${params}`];
-  // 优先级：LAN → 进程 → AI / 核心代理 → NTP → IP 检测 → 自定义直连/代理补丁 → 服务 → 中国域名 → 国外域名 → IP → MATCH
+  // 优先级：LAN → 进程 → AI / 核心代理 → NTP → IP 检测 → 自定义直连/代理补丁 → 服务 → 国外域名 → 中国域名 → IP → MATCH
   // NotebookLM / Gemini 必须早于通用 Google。
   const serviceRoutes = [
     ["SKULL_Steam", "游戏平台"],
@@ -1300,10 +1298,8 @@ function main(config) {
     ...requireProxy("RULE-SET,SKULL_ChinaAIInternational", CHINA_AI_INTERNATIONAL_GROUP),
     ...CRITICAL_PROXY_SUFFIXES.flatMap((domain) => requireProxy(`DOMAIN-SUFFIX,${domain}`, "国外流量")),
 
-    // 两端统一 NTP 校时直连；Fake-IP 排除只返回真实 IP，不决定出口。
-    // 域名规则覆盖 pool 及其子域名；仅 UDP/123 直连，兼容其他校时服务器与 IP 请求。
-    "DOMAIN-SUFFIX,pool.ntp.org,DIRECT",
-    "AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT",
+    // 仅为中国区校时池指定直连，其他校时请求按域名或已知 IP 分流。
+    `DOMAIN-SUFFIX,${NTP_SUFFIX},DIRECT`,
 
 // @client flclash
     // FlClash 0.9.x 出口 IP 探针是 INNER TCP；不接管浏览器访问或 Cloudflare DNS。
@@ -1327,11 +1323,9 @@ function main(config) {
     // 游戏平台先于 Microsoft，业务与 DNS 共用同一份服务清单。
     ...serviceRoutes.flatMap(([name, group]) => requireProxy(`RULE-SET,${name}`, group)),
 
-    // 中国大陆域名优先直连
-    "RULE-SET,SKULL_China,DIRECT",
-
-    // 除上述特殊服务外，其余明确的国外域名统一交给“国外流量”
+    // 与 DNS 共用优先级：国内专用例外已在前面处理，通用集合交集按境外服务处理。
     ...requireProxy("RULE-SET,SKULL_Foreign", "国外流量"),
+    "RULE-SET,SKULL_China,DIRECT",
 
     // IP 规则
     ...requireProxy("RULE-SET,SKULL_GoogleIP", "Google", ",no-resolve"),
@@ -1340,8 +1334,8 @@ function main(config) {
     ...requireProxy("RULE-SET,SKULL_NetflixIP", "流媒体", ",no-resolve"),
     ...requireProxy("RULE-SET,SKULL_MetaIP", "WhatsApp", ",no-resolve"),
 
-    // 中国 IP 作为未知域名的最终国内兜底：允许触发 DNS 解析
-    "RULE-SET,SKULL_ChinaIP,DIRECT",
+    // 仅匹配已有 IP，避免为未分类域名额外解析或因国内 CDN 误判直连。
+    "RULE-SET,SKULL_ChinaIP,DIRECT,no-resolve",
 
     // 无法明确判断的流量
     "MATCH,漏网之鱼",
@@ -1458,6 +1452,7 @@ function main(config) {
         "*.lan",
         "*.local",
         "*.localdomain",
+        "*.internal",
         "+.home.arpa",
         "localhost.ptlogin2.qq.com",
         "localhost.sec.qq.com",
@@ -1476,10 +1471,10 @@ function main(config) {
       ])
     ],
 
-    // 仅用于 DNS 上游域名 bootstrap；不承担普通业务域名解析。
+    // 用 IP 形式的 DoH 引导解析上游主机名，避免明文查询和递归依赖。
     "default-nameserver": [
-      "223.5.5.5",
-      "119.29.29.29"
+      "https://223.5.5.5/dns-query",
+      "https://223.6.6.6/dns-query"
     ],
 
     // 默认 / 境外域名：使用境外 DoH，并明确从“国外流量”出口发送，避免本地 DNS 暴露查询。
@@ -1519,8 +1514,7 @@ function main(config) {
       [dnsRuleSet("SKULL_Gemini")]: proxyDns(GEMINI_GROUP),
       [dnsRuleSet("SKULL_ChinaAIInternational")]: proxyDns(CHINA_AI_INTERNATIONAL_GROUP),
       ...criticalProxyDns,
-      // 校时使用国内解析，避免境外 DoH 为 pool.ntp.org 选择远端服务器。
-      "+.pool.ntp.org": [...DOMESTIC_DNS],
+      [`+.${NTP_SUFFIX}`]: [...DOMESTIC_DNS],
       [dnsRuleSet("SKULL_IPCheck")]: proxyDns("全球手动"),
       [dnsRuleSet("SKULL_CustomDirect")]: [...DOMESTIC_DNS],
       [dnsRuleSet("SKULL_CustomProxy")]: proxyDns("国外流量"),
@@ -1529,10 +1523,7 @@ function main(config) {
     },
 
 // @endclient
-    // 已判定为 DIRECT 的域名默认回落到国内 DoH，避免手选直连后仍依赖境外 DNS。
-    // follow-policy 让直连拨号解析也遵守上面的 nameserver-policy：LAN/私有域名走系统 DNS
-    // （主机名不出局域网），AI 与自定义代理域名跟随各自策略组；未命中 policy 的域名仍回落 direct-nameserver。
-    "direct-nameserver": [...DOMESTIC_DNS],
+    // 直连拨号复用主解析器。即使手选 DIRECT，未命中 policy 的查询仍走境外 DoH。
     "direct-nameserver-follow-policy": true,
 
     // 代理服务器域名必须独立直连解析，避免 nameserver -> 国外流量 -> 节点域名解析形成循环依赖。

@@ -10,11 +10,12 @@ const {spawn} = require('node:child_process');
 const {once} = require('node:events');
 const {SCRIPTS, FLCLASH_TRACE, execute} = require('./helpers');
 const {node} = require('./repair-cases');
+const failedLookup = 'failure.service.airport.example';
 
-async function bindUDP(sockets) {
+async function bindUDP(sockets, address = '127.0.0.1') {
   const socket = dgram.createSocket('udp4');
   sockets.push(socket);
-  socket.bind(0, '127.0.0.1');
+  socket.bind(0, address);
   await once(socket, 'listening');
   return socket;
 }
@@ -66,14 +67,18 @@ function dnsReply(query, lastOctet, seen) {
   }
   if (end + 5 > query.length) return;
   const type = query.readUInt16BE(end + 1);
-  seen.push({host: labels.join('.').toLowerCase(), type, server: lastOctet});
+  const host = labels.join('.').toLowerCase();
+  seen.push({host, type, server: lastOctet});
+  // Only the CONNECT proxy fails. A domestic fallback would return a valid A answer.
+  const fail = lastOctet === 12 && host === failedLookup;
+  const answerA = type === 1 && !fail;
   const reply = Buffer.from(query.subarray(0, end + 5));
-  reply.writeUInt16BE(0x8180, 2);
-  reply.writeUInt16BE(type === 1 ? 1 : 0, 6);
+  reply.writeUInt16BE(fail ? 0x8182 : 0x8180, 2);
+  reply.writeUInt16BE(answerA ? 1 : 0, 6);
   reply.writeUInt16BE(0, 8);
   reply.writeUInt16BE(0, 10);
   const answer = Buffer.from([0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 30, 0, 4, 127, 0, 0, lastOctet]);
-  return type === 1 ? Buffer.concat([reply, answer]) : reply;
+  return answerA ? Buffer.concat([reply, answer]) : reply;
 }
 
 async function dnsResponder(lastOctet, sockets, seen = []) {
@@ -118,8 +123,8 @@ function assertQueries(seen, host, type, server) {
   assert.deepEqual([...new Set(actual)], server == null ? [] : [server], `DNS ${host} type ${type}: forbidden or missing resolver`);
 }
 
-// Node Resolver does not expose numeric SVCB/HTTPS questions. Send a single loopback query.
-async function queryType(port, host, type) {
+// Send one raw query to check empty answers, including SVCB/HTTPS and SERVFAIL.
+async function queryType(port, host, type, expectedRcode = 0) {
   const socket = dgram.createSocket('udp4');
   try {
     const header = Buffer.from([0x43, 0x49, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
@@ -129,7 +134,7 @@ async function queryType(port, host, type) {
     socket.send(packet, port, '127.0.0.1');
     const [reply] = await response;
     assert.equal(reply.readUInt16BE(0), 0x4349);
-    assert.equal(reply[3] & 15, 0, host);
+    assert.equal(reply[3] & 15, expectedRcode, host);
     assert.equal(reply.readUInt16BE(6), 0, host);
   } finally {
     socket.close();
@@ -156,9 +161,8 @@ function readBytes(socket, count) {
   });
 }
 
-async function sendSocksUDP(port, host, dstPort, check) {
+async function sendSocksUDP(sockets, port, host, dstPort, check) {
   const control = net.createConnection(port, '127.0.0.1');
-  const sockets = [];
   control.setTimeout(5000, () => control.destroy());
   control.on('error', () => {}); // A failed exchange also rejects on closure.
   try {
@@ -168,6 +172,7 @@ async function sendSocksUDP(port, host, dstPort, check) {
     control.write(Buffer.from([5, 3, 0, 1, 0, 0, 0, 0, 0, 0]));
     const reply = await readBytes(control, 10);
     assert.deepEqual(reply.subarray(0, 4), Buffer.from([5, 0, 0, 1]));
+    // Hold source ports until the core exits. Reusing a NAT key skips rule selection.
     const udp = await bindUDP(sockets);
     async function send(target, port) {
       const domain = Buffer.from(target);
@@ -181,7 +186,6 @@ async function sendSocksUDP(port, host, dstPort, check) {
     await send(host, dstPort);
     await check(send);
   } finally {
-    for (const socket of sockets) socket.close();
     control.destroy();
   }
 }
@@ -222,12 +226,16 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
   out['rule-providers'].SKULL_ChinaAIInternational?.payload.push(aiHost, aiDns);
   const sets = {
     SKULL_Google: ['probe.ai.google.dev', 'google-udp.example', 'dns-service.example', '+.gemini.google.com', '+.gemini.google'],
-    SKULL_Microsoft: ['xboxlive.com', '+.github.com', '+.windows.net', 'login.example'],
-    SKULL_Xbox: ['xboxlive.com', 'cdn.example'], SKULL_GamesDownloadCN: ['cdn.example'],
-    SKULL_China: ['+.today.ai', '+.larksuite.com', 'dns.probe.ai.google.dev', ipCheck, ipCheckDns,
+    SKULL_Microsoft: ['xboxlive.com', '+.github.com', '+.windows.net', 'login.example', 'office-cn.example'],
+    SKULL_MicrosoftCN: ['office-cn.example'],
+    SKULL_Apple: ['apple-intl.example', 'apple-cn.example'], SKULL_AppleCN: ['apple-cn.example'],
+    SKULL_Xbox: ['xboxlive.com', 'cdn.example', 'manual-game.example'], SKULL_GamesDownloadCN: ['cdn.example'],
+    SKULL_China: ['+.today.ai', '+.larksuite.com', '+.aliyuncs.com', '+.tencentcos.cn', '+.ibytedtos.com',
+      'dns.probe.ai.google.dev', 'manual-game.example', ipCheck, ipCheckDns,
       otherHost, otherDns, aiHost, aiDns, cnAI, cnAIDns, 'chat.qwen.ai', 'ip.cn', 'myip.ipip.net',
       '+.gemini.google.com', '+.gemini.google', overlap, localGemini, 'dns-service.example', 'dns-shared.example', 'cdn.example'],
-    SKULL_Foreign: ['overseas.example', 'dns-shared.example']
+    SKULL_Foreign: ['overseas.example', 'dns-shared.example', 'office-cn.example', 'apple-cn.example',
+      'cdn.example', 'www.antdigital.com', 'ntp.aliyun.com', '+.pool.ntp.org']
   };
   if (checkInnerTrace) sets.SKULL_Foreign.push(traceHost);
   for (const [name, domains] of Object.entries(sets)) fs.writeFileSync(out['rule-providers'][name].path, domains.join('\n') + '\n');
@@ -253,18 +261,16 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     ['google-udp.example', /RuleSet\(SKULL_Google\) using REJECT/],
     ['gemini.google.com', /DomainSuffix\(gemini\.google\.com\) using .*RouteMarker/],
     ['gemini.google', /DomainSuffix\(gemini\.google\) using .*RouteMarker/],
-    ['0.pool.ntp.org', /DomainSuffix\(pool\.ntp\.org\) using DIRECT/],
-    ['xboxlive.com', /RuleSet\(SKULL_Xbox\) using 游戏平台\[DIRECT\]/],
+    ['xboxlive.com', /RuleSet\(SKULL_Xbox\) using REJECT/],
     ['wise.com', /RuleSet\(SKULL_CustomDirect\) using DIRECT/],
     ['16688.store', /RuleSet\(SKULL_CustomDirect\) using DIRECT/],
     ['router.lan', /RuleSet\(SKULL_Lan\) using DIRECT/],
     [ipCheck, /RuleSet\(SKULL_IPCheck\) using REJECT/],
     [otherHost, /RuleSet\(SKULL_China\) using DIRECT/],
     [aiHost, /RuleSet\(SKULL_ChinaAIInternational\) using REJECT/],
-    [cnAI, /RuleSet\(SKULL_China\) using DIRECT/],
-    ['unclassified.example', /match Match using REJECT/i]
+    [cnAI, /RuleSet\(SKULL_China\) using DIRECT/]
   ];
-  out.hosts = Object.fromEntries([...probes.map(([host]) => host), 'next.example', 'new-proxy.example', 'fresh.today.ai', 'after-refresh.16688.store', 'after-refresh.qoder.com'].map(host => [host, '127.0.0.1']));
+  out.hosts = Object.fromEntries(probes.map(([host]) => [host, '127.0.0.1']));
   out.hosts['overseas.example'] = '127.0.0.2'; // Would otherwise hit the synthetic ChinaIP direct rule.
   out.hosts['google-udp.example'] = '127.0.0.2'; // Would otherwise fall through to synthetic ChinaIP direct.
   if (checkInnerTrace) {
@@ -307,7 +313,7 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     // Stock Mihomo's TCP DNS dialer uses the same INNER metadata as FlClash's probe.
     if (checkInnerTrace) out.dns['nameserver-policy'][traceQuery] = [`tcp://${traceHost}:443#RULES`];
     Object.assign(out.dns, {listen: '127.0.0.1:' + dnsPort, 'enhanced-mode': 'redir-host', 'respect-rules': false,
-      nameserver: [foreign], 'default-nameserver': [domestic], 'direct-nameserver': [domestic], 'proxy-server-nameserver': [domestic]});
+      nameserver: [foreign], 'default-nameserver': [domestic], 'proxy-server-nameserver': [domestic]});
     for (const group of out['proxy-groups']) {
       group.type = 'select';
       for (const key of ['url', 'interval', 'tolerance', 'timeout', 'lazy']) delete group[key];
@@ -336,7 +342,7 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
       assert.equal(proxies.NoUDP.udp, false);
       assert.equal(proxies['全球手动'].now, 'NoUDP');
       assert.equal(proxies['Gemini / NotebookLM'].now, 'RouteMarker');
-      assert.equal(proxies[aiGroup].now, '全球手动');
+      for (const name of [aiGroup, 'Microsoft', 'Apple', '游戏平台']) assert.equal(proxies[name].now, '全球手动', name);
       assert.match(log, /initial rule provider SKULL_CustomDirect error/i);
       assert.match(log, /initial rule provider SKULL_Lan error/i);
       assert.match(log, /initial rule provider SKULL_CustomProxy error/i);
@@ -347,23 +353,82 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     });
     const resolver = new Resolver({timeout: 500, tries: 1});
     resolver.setServers(['127.0.0.1:' + dnsPort]);
-    const policyCases = [['dns-service.example', 3], ['dns-shared.example', 3], ['cdn.example', 2],
-      ['login.example', 3], ['dns.cdn.oaistatic.com', 8], ['nas.localdomain', 5], ['dns.probe.ai.google.dev', 4], ['dns.today.ai', 3], ['dns.larksuite.com', 3],
+    const policyCases = [['dns-service.example', 3],
+      ['dns-shared.example', 3, /RuleSet\(SKULL_Foreign\) using REJECT/],
+      ['cdn.example', 2, /RuleSet\(SKULL_GamesDownloadCN\) using DIRECT/],
+      ['office-cn.example', 2, /RuleSet\(SKULL_MicrosoftCN\) using DIRECT/],
+      ['apple-cn.example', 2, /RuleSet\(SKULL_AppleCN\) using DIRECT/],
+      ['apple-intl.example', 3, /RuleSet\(SKULL_Apple\) using REJECT/],
+      ['login.example', 3, /RuleSet\(SKULL_Microsoft\) using REJECT/],
+      ['cn-beijing.maas.qianwenaiapi.com', 2, /RuleSet\(SKULL_CustomDirect\) using DIRECT/],
+      ['ap-southeast-1.maas.qianwenaiapi.com', 7, /RuleSet\(SKULL_ChinaAIInternational\) using REJECT/],
+      ['bucket.oss-cn-hangzhou.aliyuncs.com', 2, /RuleSet\(SKULL_China\) using DIRECT/],
+      ['bucket.oss-ap-southeast-1.aliyuncs.com', 3, /RuleSet\(SKULL_CustomProxy\) using REJECT/],
+      ['bucket.cos.ap-shanghai.tencentcos.cn', 2, /RuleSet\(SKULL_China\) using DIRECT/],
+      ['bucket.cos.ap-singapore.tencentcos.cn', 3, /RuleSet\(SKULL_CustomProxy\) using REJECT/],
+      ['cdn.ibytedtos.com', 3, /RuleSet\(SKULL_CustomProxy\) using REJECT/],
+      ['www.antdigital.com', 2, /RuleSet\(SKULL_CustomDirect\) using DIRECT/],
+      ['nas.internal', 5, /RuleSet\(SKULL_Lan\) using DIRECT/],
+      ['notebooklm.googleapis.com', 4, /RuleSet\(SKULL_Gemini\) using .*RouteMarker/],
+      ['claude.site', 9, /RuleSet\(SKULL_Claude\) using REJECT/],
+      ['sora.com', 8, /RuleSet\(SKULL_OpenAI\) using REJECT/],
+      ['ntp.aliyun.com', 2, /RuleSet\(SKULL_CustomDirect\) using DIRECT/],
+      ['0.cn.pool.ntp.org', 2, /DomainSuffix\(cn\.pool\.ntp\.org\) using DIRECT/],
+      ['0.pool.ntp.org', 3, /RuleSet\(SKULL_Foreign\) using REJECT/, 123],
+      ['dns.cdn.oaistatic.com', 8], ['nas.localdomain', 5], ['dns.probe.ai.google.dev', 4], ['dns.today.ai', 3], ['dns.larksuite.com', 3],
       ['dns.wise.com', 2], ['dns.router.lan', 5], [ipCheckDns, 6], [otherDns, 2], [aiDns, 7], [cnAIDns, 2],
       ['chat.qwen.ai', 7], ['ip.cn', 6], ['myip.ipip.net', 6], ['dns.gemini.google.com', 4], ['dns.gemini.google', 4],
-      ['dns.pool.ntp.org', 2], [localGemini, 5], [overlap, 8]];
-    for (const [host, result] of policyCases) {
+      [localGemini, 5], [overlap, 8]];
+    const checkRoute = (host, evidence, port = dstPort) => sendSocksUDP(sockets, inbound, host, port, () => eventually('UDP ' + host, child, () => log, () => {
+      assert.match(log.split('\n').filter(line => line.includes('[UDP]') && line.includes('--> ' + host + ':' + port + ' ')).join('\n'), evidence);
+    }));
+    for (const [host, result, route, port] of policyCases) {
+      // Leave these names out of hosts so DIRECT must use the production resolver selection.
+      if (route) await checkRoute(host, route, port);
       await eventually('DNS ' + host, child, () => log, async () => {
         assert.deepEqual(await resolver.resolve4(host), ['127.0.0.' + result]);
       });
     }
-    const checkRoute = (host, evidence) => sendSocksUDP(inbound, host, dstPort, () => eventually('UDP ' + host, child, () => log, () => {
-      assert.match(log.split('\n').filter(line => line.includes(host + ':' + dstPort)).join('\n'), evidence);
-    }));
+    // SKULL_Lan has neither a cache nor a working HTTP origin in this process.
+    const ptr = (...octets) => octets.reverse().join('.') + '.in-addr.arpa';
+    const reverseCases = [
+      [ptr(192, 168, 1, 7), 5],
+      [ptr(172, 31, 0, 1), 5], [ptr(172, 32, 0, 1), 3],
+      [ptr(100, 127, 0, 1), 5], [ptr(100, 128, 0, 1), 3],
+      ['1.' + '0.'.repeat(29) + 'd.f.ip6.arpa', 5], // fd00::1
+      ['1.' + '0.'.repeat(28) + '8.e.f.ip6.arpa', 5], // fe80::1
+      ['1.' + '0.'.repeat(23) + '8.b.d.0.1.0.0.2.ip6.arpa', 3] // 2001:db8::1
+    ];
+    for (const [host, server] of reverseCases) {
+      await queryType(dnsPort, host, 12);
+      assertQueries(seen, host, 12, server);
+    }
     for (const [host, evidence] of probes) await checkRoute(host, evidence);
+    await checkRoute('127.0.0.2', /RuleSet\(SKULL_ChinaIP\) using DIRECT/);
+    await checkRoute('unclassified.example', /match Match using REJECT/i, 123);
+    assert.ok(!seen.some(q => q.host === 'unclassified.example'), 'IP matching triggered a DNS lookup');
     const select = (group, name) => request(endpoint + '/proxies/' + encodeURIComponent(group), {
       method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name})
     });
+    await select('游戏平台', 'DIRECT');
+    await checkRoute('xboxlive.com', /RuleSet\(SKULL_Xbox\) using 游戏平台\[DIRECT\]/);
+    // No hosts override: a manual DIRECT selection must still use the service DNS policy.
+    await checkRoute('manual-game.example', /RuleSet\(SKULL_Xbox\) using 游戏平台\[DIRECT\]/);
+    await eventually('manual game DNS', child, () => log, () => assertQueries(seen, 'manual-game.example', 1, 3));
+    await select('游戏平台', '全球手动');
+    await select('漏网之鱼', 'DIRECT');
+    // Check the actual query count on a successful, cacheable A record. The TTL is 30 seconds.
+    const manualHost = 'manual-direct.example';
+    const manualLookups = () => seen.filter(q => q.host === manualHost && q.type === 1).map(q => q.server);
+    assert.deepEqual(await resolver.resolve4(manualHost), ['127.0.0.3']);
+    assert.deepEqual(manualLookups(), [3]);
+    const directSink = await bindUDP(sockets, '127.0.0.3');
+    const received = [];
+    directSink.on('message', data => received.push(...data));
+    await checkRoute(manualHost, /match Match using 漏网之鱼\[DIRECT\]/i, directSink.address().port);
+    await eventually('manual DIRECT delivery', child, () => log, () => assert.deepEqual(received, [1]));
+    assert.deepEqual(manualLookups(), [3], 'DIRECT must reuse the main resolver cache');
+    await select('漏网之鱼', '国外流量');
     // A real UDP-capable adapter must deliver to the isolated proxy socket. No forwarding.
     await select('全球手动', 'SupportsUDP');
     await checkRoute('google-udp.example', /RuleSet\(SKULL_Google\) using Google\[SupportsUDP\]/);
@@ -411,6 +476,10 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     // Successful refreshes replace the embedded fallback snapshots instead of merging with them.
     await checkRoute('after-refresh.16688.store', /match Match using REJECT/i);
     await checkRoute('after-refresh.qoder.com', /match Match using REJECT/i);
+    for (const [host, server] of [['next.example', 2], ['new-proxy.example', 3], ['after-refresh.16688.store', 3]]) {
+      assert.deepEqual(await resolver.resolve4(host), ['127.0.0.' + server]);
+      assertQueries(seen, host, 1, server);
+    }
     for (const [host, result] of policyCases) assertQueries(seen, host, 1, result);
   } finally {
     if (child) await stop(child, closed);
@@ -440,7 +509,7 @@ async function fakeIpRuntime(script, directory, origin, tools) {
     const upstream = `tcp://127.0.0.1:${port}`;
     fs.writeFileSync(out['rule-providers'].SKULL_Lan.path, output['rule-providers'].SKULL_Lan.payload.join('\n') + '\n');
     fs.writeFileSync(out['rule-providers'].SKULL_China.path, '+.airport.example\ncn.ntp.org.cn\n');
-    fs.writeFileSync(out['rule-providers'].SKULL_Google.path, 'service.airport.example\n');
+    fs.writeFileSync(out['rule-providers'].SKULL_Google.path, '+.service.airport.example\n');
     for (const [key, urls] of Object.entries(out.dns['nameserver-policy'])) {
       const tag = urls[0].split('#')[1];
       out.dns['nameserver-policy'][key] = [urls[0] === 'system' ? lan + '#DIRECT'
@@ -450,7 +519,7 @@ async function fakeIpRuntime(script, directory, origin, tools) {
     assert.equal(out.dns['fake-ip-filter-mode'], 'blacklist');
     assert.equal(out.dns['respect-rules'], true);
     Object.assign(out.dns, {listen: '127.0.0.1:' + dnsPort,
-      nameserver: [upstream + '#国外流量'], 'default-nameserver': [bootstrap], 'direct-nameserver': [domestic + '#DIRECT'],
+      nameserver: [upstream + '#国外流量'], 'default-nameserver': [bootstrap],
       'proxy-server-nameserver': [nodeDns + '#DIRECT']});
     // Disable health checks; only the loopback DNS proxy should see this profile's traffic.
     for (const group of out['proxy-groups']) {
@@ -467,9 +536,10 @@ async function fakeIpRuntime(script, directory, origin, tools) {
     const resolver = new Resolver({timeout: 500, tries: 1});
     resolver.setServers(['127.0.0.1:' + dnsPort]);
     for (const [host, expected] of [['fresh.example', /^198\.18\./],
-      ['gateway.lan', '127.0.0.14'], ['nas.home.arpa', '127.0.0.14'], ['host.localdomain', '127.0.0.14'],
+      ['gateway.lan', '127.0.0.14'], ['nas.home.arpa', '127.0.0.14'], ['host.localdomain', '127.0.0.14'], ['nas.internal', '127.0.0.14'],
       ['localhost.sec.qq.com', '127.0.0.14'], ['localhost.weixin.qq.com', '127.0.0.14'], ['localhost.work.weixin.qq.com', '127.0.0.14'],
-      ['cn.ntp.org.cn', '127.0.0.13'], ['time.test.org', '127.0.0.12'], ['ntp.test.org', '127.0.0.12'],
+      ['cn.ntp.org.cn', '127.0.0.13'], ['0.cn.pool.ntp.org', '127.0.0.13'], ['0.pool.ntp.org', '127.0.0.12'],
+      ['time.test.org', '127.0.0.12'], ['ntp.test.org', '127.0.0.12'],
       ['node.airport.example', '127.0.0.13'], ['service.airport.example', '127.0.0.12'],
       ['provider-bypass.example', '127.0.0.12'], ['not-provider-bypass.example', /^198\.18\./]]) {
       await eventually('Fake-IP ' + host, child, () => log, async () => {
@@ -479,6 +549,8 @@ async function fakeIpRuntime(script, directory, origin, tools) {
         else assert.equal(addresses[0], expected);
       });
     }
+    // This name is also in the broad China set. A failing service resolver must fail closed.
+    await queryType(dnsPort, failedLookup, 1, 2);
     for (const type of [28, 64, 65]) {
       for (const host of ['fresh.example', 'service.airport.example', 'node.airport.example']) {
         await queryType(dnsPort, host, type);
@@ -489,6 +561,7 @@ async function fakeIpRuntime(script, directory, origin, tools) {
       assertQueries(seen, host, 28, null);
     }
     assertQueries(seen, 'gateway.lan', 1, 14);
+    assertQueries(seen, failedLookup, 1, 12);
     assert.ok(!seen.some(q => q.server === 15 || q.server === 16), 'business DNS sent to bootstrap or node resolver');
     console.log('Fake-IP DNS: tagged loopback CONNECT and forbidden resolver checks passed for A/AAAA/SVCB/HTTPS');
   } finally {
@@ -507,10 +580,12 @@ async function offlineFallbackRuntime(script, directory, origin, tools) {
   out.mode = 'rule';
   // Existing private hosts override: no-resolve must not erase an address already present.
   out.hosts = {'local.today.ai': '127.0.0.1'};
-  for (const name of ['SKULL_LanIP', 'SKULL_China']) {
+  for (const name of ['SKULL_LanIP', 'SKULL_China', 'SKULL_CustomDirect']) {
     out['rule-providers'][name] = {...output['rule-providers'][name],
       url: origin + '/' + name, path: path.join(directory, name + '.cache'), proxy: 'DIRECT'};
   }
+  // A still-valid cache from the older list includes all Qianwen regions as direct.
+  fs.writeFileSync(out['rule-providers'].SKULL_CustomDirect.path, 'cached.example\n+.qianwenaiapi.com\n');
   const sockets = [];
   let child;
   let closed;
@@ -530,7 +605,7 @@ async function offlineFallbackRuntime(script, directory, origin, tools) {
       out.dns['nameserver-policy'][key] = [upstreams[0].endsWith('#DIRECT') ? domestic : foreign];
     }
     Object.assign(out.dns, {listen: '127.0.0.1:' + dnsPort, 'enhanced-mode': 'redir-host', 'respect-rules': false,
-      nameserver: [foreign], 'default-nameserver': [domestic], 'direct-nameserver': [domestic],
+      nameserver: [foreign], 'default-nameserver': [domestic],
       'proxy-server-nameserver': [domestic]});
     for (const group of out['proxy-groups']) {
       group.type = 'select';
@@ -559,6 +634,9 @@ async function offlineFallbackRuntime(script, directory, origin, tools) {
       ['offline-fallback.xn--fiqs8s', '127.0.0.2'],
       ['offline-fallback.xn--fiqz9s', '127.0.0.2'],
       ['www.baidu.com', '127.0.0.2'],
+      ['cached.example', '127.0.0.2'],
+      ['cn-beijing.maas.qianwenaiapi.com', '127.0.0.2'],
+      ['us-east-1.maas.qianwenaiapi.com', '127.0.0.3'],
       ['ip.cn', '127.0.0.3'],
       ['offline-fallback.example', '127.0.0.3']
     ]) {
@@ -569,7 +647,7 @@ async function offlineFallbackRuntime(script, directory, origin, tools) {
     const received = [];
     sink.on('message', () => received.push('first'));
     second.on('message', () => received.push('second'));
-    await sendSocksUDP(inbound, '127.0.0.1', dstPort, async send => {
+    await sendSocksUDP(sockets, inbound, '127.0.0.1', dstPort, async send => {
       await eventually('offline SKULL_LanIP UDP', child, () => log, () => {
         assert.match(log.split('\n').filter(line => line.includes('127.0.0.1:' + dstPort)).join('\n'),
           /RuleSet\(SKULL_LanIP\) using DIRECT/);
@@ -580,9 +658,14 @@ async function offlineFallbackRuntime(script, directory, origin, tools) {
       await eventually('reused LAN UDP association', child, () => log, () => assert.ok(received.includes('second')));
       console.log('Second LAN destination has separate route log:', log.includes('--> 127.0.0.1:' + second.address().port));
     });
-    await sendSocksUDP(inbound, 'local.today.ai', dstPort, () => eventually('private hosts precedence', child, () => log, () => {
+    await sendSocksUDP(sockets, inbound, 'local.today.ai', dstPort, () => eventually('private hosts precedence', child, () => log, () => {
       assert.match(log.split('\n').filter(line => line.includes('local.today.ai:' + dstPort)).join('\n'),
         /RuleSet\(SKULL_LanIP\) using DIRECT/);
+    }));
+    const overseas = 'us-east-1.maas.qianwenaiapi.com';
+    await sendSocksUDP(sockets, inbound, overseas, dstPort, () => eventually('cached direct precedence', child, () => log, () => {
+      assert.match(log.split('\n').filter(line => line.includes(overseas + ':' + dstPort)).join('\n'),
+        /RuleSet\(SKULL_ChinaAIInternational\) using REJECT/);
     }));
   } finally {
     if (child) await stop(child, closed);

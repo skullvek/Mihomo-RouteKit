@@ -32,16 +32,22 @@ function contracts(config, input) {
     assert.ok(!(group(name).proxies || []).includes('DIRECT'), name + ' must not allow DIRECT');
   }
   for (const name of ['国外流量', 'ChatGPT', 'Claude', 'Gemini / NotebookLM', '国产 AI 国际版',
-    'Google', 'GitHub', 'X', 'YouTube', '流媒体', 'Telegram', 'WhatsApp']) {
+    'Google', 'GitHub', 'X', 'YouTube', '流媒体', 'Telegram', 'WhatsApp', 'Microsoft', 'Apple', '游戏平台']) {
     assert.equal(group(name)['default-selected'], '全球手动', name);
   }
-  for (const name of ['Microsoft', 'Apple', '游戏平台']) assert.equal(group(name)['default-selected'], 'DIRECT', name);
+  for (const name of ['Microsoft', 'Apple', '游戏平台']) assert.ok(group(name).proxies.includes('DIRECT'), name);
   assert.equal(group('漏网之鱼').proxies[0], '国外流量');
   assert.equal(groups.filter(g => g.type === 'url-test' && g.hidden).length, 2);
+  assert.equal(config.rules.length, host === 'cvr' ? 98 : 100);
+  assert.ok(config.rules.includes('RULE-SET,SKULL_ChinaIP,DIRECT,no-resolve'));
+  assert.ok(config.rules.includes('DOMAIN-SUFFIX,cn.pool.ntp.org,DIRECT'));
   assert.deepEqual(config.rules.slice(-2), ['MATCH,漏网之鱼', 'MATCH,REJECT']);
   assert.equal(config.dns['enhanced-mode'], 'fake-ip');
   assert.equal(config.dns['fake-ip-range'], '198.18.0.1/16');
   assert.equal(config.dns['fake-ip-filter-mode'], 'blacklist');
+  assert.ok(config.dns['fake-ip-filter'].includes('+.pool.ntp.org'));
+  assert.deepEqual(config.dns['default-nameserver'], ['https://223.5.5.5/dns-query', 'https://223.6.6.6/dns-query']);
+  assert.ok(!Object.hasOwn(config.dns, 'direct-nameserver'));
   assert.equal(config.dns['direct-nameserver-follow-policy'], true);
   assert.ok(config.dns.nameserver.every(s => s.endsWith('#国外流量')));
   assert.ok(config.dns['proxy-server-nameserver'].every(s => s.endsWith('#DIRECT')));
@@ -68,6 +74,7 @@ function contracts(config, input) {
       const provider = config['rule-providers'][key.slice(key.indexOf(':') + 1)];
       assert.equal(provider.type, 'inline');
       assert.ok(provider.payload.length > 0);
+      if (suffix === 'NtpLocal') assert.deepEqual(provider.payload, ['+.cn.pool.ntp.org']);
     }
     assert.equal(config.tun.enable, input.tun?.enable ?? false);
     assert.equal(config['find-process-mode'], 'strict');
@@ -79,13 +86,16 @@ function contracts(config, input) {
     assert.ok(!config['rule-providers'].SKULL_GeminiLocal);
     assert.ok(!config['rule-providers'].SKULL_CoreProxy);
     assert.ok(!config['rule-providers'].SKULL_NtpLocal);
+    assert.ok(config.dns['nameserver-policy']['+.cn.pool.ntp.org'].every(url => url.endsWith('#DIRECT')));
+    assert.ok(!config.dns['nameserver-policy']['+.pool.ntp.org']);
     assert.equal(Object.keys(config.dns['nameserver-policy'])[0], 'rule-set:SKULL_Lan');
   }
 }
 function prepare() {
   const base = fixture('direct-proxies');
   const inherited = clone(base);
-  inherited.dns = {'fake-ip-filter-mode': 'blacklist', 'fake-ip-filter': ['+.kept.example']};
+  inherited.dns = {'fake-ip-filter-mode': 'blacklist', 'fake-ip-filter': ['+.kept.example'],
+    'direct-nameserver': ['system'], fallback: ['system']};
   inherited.tun = {enable: false, 'auto-route': false};
   inherited['proxy-groups'] = [{name: 'legacy-host', type: 'select', proxies: ['DIRECT']}];
   inherited['sub-rules'] = {'host-branch': ['DOMAIN,branch.example,legacy-host', 'MATCH,REJECT']};
@@ -159,6 +169,10 @@ function routing(bundle) {
     ['ai-overlap.example', ['OpenAI', 'CustomDirect', 'China'], 'ChatGPT'],
     ['direct-overlap.example', ['CustomDirect', 'CustomProxy', 'China'], 'DIRECT'],
     ['proxy-overlap.example', ['CustomProxy', 'China'], '国外流量'],
+    ['foreign-overlap.example', ['Foreign', 'China'], '国外流量'],
+    ['domestic-game.example', ['GamesCN', 'Xbox', 'Foreign'], 'DIRECT'],
+    ['domestic-apple.example', ['AppleCN', 'Apple', 'Foreign'], 'DIRECT'],
+    ['domestic-microsoft.example', ['MicrosoftCN', 'Microsoft', 'Foreign'], 'DIRECT'],
     ['games-overlap.example', ['Xbox', 'Microsoft', 'China'], '游戏平台'],
     ['video-overlap.example', ['YouTube', 'Google'], 'YouTube']
   ]) {
@@ -174,9 +188,13 @@ function routing(bundle) {
   add('child.today.ai', 'REJECT', {skip: '国外流量', network: 'udp'});
   add('api.ipify.org', 'REJECT', {skip: '全球手动', network: 'udp'});
   add('api.z.ai', 'REJECT', {skip: '国产 AI 国际版', network: 'udp'});
-  add('pool.ntp.org', 'DIRECT');
-  add('time.pool.ntp.org', 'DIRECT');
-  add('clock.example', 'DIRECT', {network: 'udp', port: 123});
+  add('foreign-overlap.example', 'REJECT', {skip: '国外流量', network: 'udp'});
+  add('cn.pool.ntp.org', 'DIRECT');
+  add('0.cn.pool.ntp.org', 'DIRECT', {network: 'udp', port: 123});
+  add('pool.ntp.org', '漏网之鱼');
+  add('time.pool.ntp.org', '漏网之鱼');
+  add('clock.example', '漏网之鱼', {network: 'udp', port: 123});
+  add('clock.example', 'REJECT', {network: 'udp', port: 123, skip: '漏网之鱼'});
   add('clock.example', '漏网之鱼', {network: 'tcp', port: 123});
   add('www.cloudflare.com', '全球手动', {kind: 'inner', port: 443});
   add('www.cloudflare.com', 'REJECT', {kind: 'inner', port: 443, skip: '全球手动'});
@@ -194,10 +212,15 @@ function routing(bundle) {
   add('api.github.com', 'GitHub');
   add('openaiassets.blob.core.windows.net', 'ChatGPT');
   add('nas.localdomain', 'DIRECT');
+  add('nas.internal', 'DIRECT');
+  add('1.1.168.192.in-addr.arpa', 'DIRECT');
+  add('1.0.32.172.in-addr.arpa', '漏网之鱼');
+  add('www.antdigital.com', 'DIRECT');
+  add('cn-beijing.maas.qianwenaiapi.com', 'DIRECT');
   add('www.baidu.com', 'DIRECT');
   add('fallback-only.cn', 'DIRECT');
-  add('quiet.example', '漏网之鱼', {resolve: ips.GoogleIP, ip_lookups: 1});
-  add('china-ip.example', 'DIRECT', {resolve: ips.ChinaIP, ip_lookups: 1});
+  add('quiet.example', '漏网之鱼', {resolve: ips.GoogleIP, ip_lookups: 0});
+  add('china-ip.example', '漏网之鱼', {resolve: ips.ChinaIP, ip_lookups: 0});
   add('unknown.example', '漏网之鱼');
   add('unknown.example', 'REJECT', {skip: '漏网之鱼'});
 }

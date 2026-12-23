@@ -2,6 +2,7 @@
 // Only rewrite reviewed differences in historical output, never candidate output.
 const assert = require('node:assert/strict');
 const {SCRIPTS} = require('./helpers');
+const snapshots = require('../src/patch-snapshots.json');
 
 const additions = ['gemini.google.com', 'gemini.google'];
 const gemini = ['notebooklm.google', 'notebooklm.google.com', 'aistudio.google.com',
@@ -27,8 +28,11 @@ function alignPseudoPattern(output) {
   }
   return output;
 }
-// Reviewed behavior delta: MiniMax international entry points added to the built-in list.
-const aiInternationalAdditions = ['api-us.minimax.io', 'api-uw.minimax.io', 'design.minimax.io', 'minimax.io', 'www.minimax.io'];
+// Reviewed MiniMax and Qianwen international endpoints added since the dialer baseline.
+const aiInternationalAdditions = [
+  'api-us.minimax.io', 'api-uw.minimax.io', 'design.minimax.io', 'minimax.io', 'www.minimax.io',
+  'ap-southeast-1.maas.qianwenaiapi.com', 'us-east-1.maas.qianwenaiapi.com'
+];
 function alignAiInternationalPayload(output) {
   const provider = output['rule-providers']?.SKULL_ChinaAIInternational;
   if (!provider || !Array.isArray(provider.payload)) return output;
@@ -39,23 +43,12 @@ function alignAiInternationalPayload(output) {
   }
   return output;
 }
-// Reviewed behavior delta: antdigital.com added to the built-in proxy patch snapshot.
-const proxyFallbackAdditions = ['+.antdigital.com'];
-function alignProxyFallbackPayload(output) {
-  const provider = output['rule-providers']?.SKULL_CustomProxy;
-  if (!provider || !Array.isArray(provider.payload)) return output;
-  const missing = proxyFallbackAdditions.filter(domain => !provider.payload.includes(domain));
-  if (missing.length) {
-    assert.deepEqual(missing, proxyFallbackAdditions, 'historical payload must contain none or all reviewed additions');
-    provider.payload = [...provider.payload, ...missing];
-  }
-  return output;
-}
 // Reviewed behavior delta: offline fallbacks, LAN IP precedence, NTP parity, Fake-IP additions and service UDP guards.
 const CHINA_FALLBACK = [
   '+.cn', '+.xn--fiqs8s', '+.xn--fiqz9s', 'www.baidu.com', 'www.taobao.com', 'www.bilibili.com',
   'www.dingtalk.com', 'weixin.qq.com', 'wx.qq.com', 'www.qq.com', 'dns.alidns.com', 'doh.pub',
-  'ntp.aliyun.com', 'ntp.tencent.com'
+  'ntp.aliyun.com', 'ntp.tencent.com', 'www.jd.com', 'www.tmall.com', 'www.alipay.com', 'www.zhihu.com',
+  'www.douyin.com', 'www.163.com', 'www.weibo.com'
 ];
 const LAN_IP_FALLBACK = [
   '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8',
@@ -79,7 +72,7 @@ const OLD_FAKE_IP_TAIL = [
   'time.*.edu.cn', 'ntp.*.com', '+.pool.ntp.org', '+.msftconnecttest.com', '+.msftncsi.com'
 ];
 const NEW_FAKE_IP_TAIL = [
-  '*.lan', '*.local', '*.localdomain', '+.home.arpa',
+  '*.lan', '*.local', '*.localdomain', '*.internal', '+.home.arpa',
   'localhost.ptlogin2.qq.com', 'localhost.sec.qq.com', 'localhost.weixin.qq.com', 'localhost.work.weixin.qq.com',
   'time.*.com', 'time.*.org', 'time.*.gov', 'time.*.edu.cn',
   'ntp.*.com', 'ntp.*.org', '+.pool.ntp.org', '+.ntp.org.cn',
@@ -118,7 +111,6 @@ function expectedCompat(output, file) {
   if (!output || typeof output !== 'object') return output;
   alignPseudoPattern(output);
   alignAiInternationalPayload(output);
-  alignProxyFallbackPayload(output);
   if (!output.rules?.includes('RULE-SET,SKULL_CustomProxy,国外流量')) return output;
   output['rule-providers'].SKULL_China = withFallback(output['rule-providers'].SKULL_China, CHINA_FALLBACK);
   output['rule-providers'].SKULL_LanIP = withFallback(output['rule-providers'].SKULL_LanIP, LAN_IP_FALLBACK);
@@ -126,18 +118,35 @@ function expectedCompat(output, file) {
   providers.SKULL_Lan.payload = [
     'localhost', '+.lan', '+.local', '+.home.arpa', '+.localdomain', '+.localhost',
     'localhost.ptlogin2.qq.com', 'localhost.sec.qq.com', 'localhost.weixin.qq.com',
-    'localhost.work.weixin.qq.com'
+    'localhost.work.weixin.qq.com', '+.internal', '+.10.in-addr.arpa', '+.127.in-addr.arpa',
+    '+.168.192.in-addr.arpa', '+.254.169.in-addr.arpa',
+    ...Array.from({length: 16}, (_, i) => '+.' + (16 + i) + '.172.in-addr.arpa'),
+    ...Array.from({length: 64}, (_, i) => '+.' + (64 + i) + '.100.in-addr.arpa'),
+    '+.c.f.ip6.arpa', '+.d.f.ip6.arpa', '+.8.e.f.ip6.arpa', '+.9.e.f.ip6.arpa', '+.a.e.f.ip6.arpa', '+.b.e.f.ip6.arpa',
+    '1.' + '0.'.repeat(31) + 'ip6.arpa'
   ];
   providers.SKULL_OpenAI.payload = [
     '+.openai.com', '+.chatgpt.com', '+.oaistatic.com', '+.oaiusercontent.com', '+.oaistatsig.com',
     'openaiapi-site.azureedge.net', 'openaiassets.blob.core.windows.net',
     'openaicom-api-bdcpf8c6d2e9atf6.z01.azurefd.net', 'openaicomproductionae4b.blob.core.windows.net',
-    'production-openaicom-storage.azureedge.net'
+    'production-openaicom-storage.azureedge.net', '+.chat.com', '+.sora.com', '+.chatgpt.livekit.cloud',
+    '+.openai.com.cdn.cloudflare.net', 'openaicom.imgix.net'
   ];
   providers.SKULL_Claude.payload = [
-    '+.anthropic.com', '+.claude.ai', '+.claude.com', '+.claudeusercontent.com', '+.claude.app'
+    '+.anthropic.com', '+.claude.ai', '+.claude.com', '+.claudeusercontent.com', '+.claude.app',
+    '+.claude.dev', '+.claude.site', '+.claude.new', '+.claudemcpclient.com', '+.claudemcpcontent.com'
   ];
-  providers.SKULL_CustomDirect.payload.push('+.shanghaidisneyresort.com', '+.qianwenaiapi.com');
+  providers.SKULL_Gemini = withFallback(providers.SKULL_Gemini, [
+    'geminiweb-pa.clients.google.com', 'geminiweb-pa.clients6.google.com', 'notebooklm-pa.googleapis.com',
+    'notebooklm.googleapis.com', 'cloudcode-pa.googleapis.com', 'cloudaicompanion.googleapis.com',
+    'alkalimakersuite-pa.clients.google.com', 'alkalimakersuite-pa.clients6.google.com', '+.gemini.gstatic.com'
+  ]);
+  for (const [name, file] of [['SKULL_CustomDirect', 'direct.list'], ['SKULL_CustomProxy', 'proxy.list']]) {
+    const patch = providers[name];
+    assert.equal(patch.path, './ruleset/skull/custom-' + file);
+    patch.path = './ruleset/skull/custom-v2-' + file;
+    patch.payload = snapshots[file];
+  }
   providers.SKULL_GitHub = withFallback(providers.SKULL_GitHub, [
     'github.com', 'www.github.com', 'api.github.com', 'codeload.github.com',
     'objects.githubusercontent.com', 'raw.githubusercontent.com', 'avatars.githubusercontent.com',
@@ -154,14 +163,24 @@ function expectedCompat(output, file) {
   assert.ok(lanIpIndex > 1 && output.rules[0] === 'RULE-SET,SKULL_Lan,DIRECT');
   output.rules.splice(lanIpIndex, 1);
   output.rules.splice(1, 0, lanIpRule);
+  const ntp = 'DOMAIN-SUFFIX,cn.pool.ntp.org,DIRECT';
   if (file === SCRIPTS[0]) {
     const ipCheckIndex = output.rules.indexOf('RULE-SET,SKULL_IPCheck,全球手动');
     assert.ok(ipCheckIndex > 0);
-    output.rules.splice(ipCheckIndex, 0,
-      'DOMAIN-SUFFIX,pool.ntp.org,DIRECT',
-      'AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT'
-    );
+    output.rules.splice(ipCheckIndex, 0, ntp);
+  } else {
+    const oldNtp = output.rules.indexOf('DOMAIN-SUFFIX,pool.ntp.org,DIRECT');
+    assert.ok(oldNtp > 0);
+    assert.equal(output.rules[oldNtp + 1], 'AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT');
+    output.rules.splice(oldNtp, 2, ntp);
   }
+  const china = output.rules.indexOf('RULE-SET,SKULL_China,DIRECT');
+  assert.ok(china > 0);
+  assert.deepEqual(output.rules.slice(china + 1, china + 3), ['RULE-SET,SKULL_Foreign,国外流量', 'RULE-SET,SKULL_Foreign,REJECT']);
+  output.rules.splice(china, 0, ...output.rules.splice(china + 1, 2));
+  const chinaIp = output.rules.indexOf('RULE-SET,SKULL_ChinaIP,DIRECT');
+  assert.ok(chinaIp > china);
+  output.rules[chinaIp] += ',no-resolve';
   const newGuards = new Set();
   output.rules = output.rules.flatMap(rule => {
     const noResolve = rule.endsWith(',no-resolve');
@@ -179,24 +198,33 @@ function expectedCompat(output, file) {
   assert.deepEqual(fakeIp.slice(-OLD_FAKE_IP_TAIL.length), OLD_FAKE_IP_TAIL);
   output.dns['fake-ip-filter'] = [...new Set([...fakeIp.slice(0, -OLD_FAKE_IP_TAIL.length), ...NEW_FAKE_IP_TAIL])];
   for (const group of output['proxy-groups']) {
+    if (['Microsoft', 'Apple', '游戏平台'].includes(group.name)) {
+      assert.equal(group['default-selected'], 'DIRECT');
+      group['default-selected'] = '全球手动';
+    }
     if (!generatedGroups.has(group.name) && group.hidden && !group['empty-fallback']) group['empty-fallback'] = 'REJECT';
     if (generatedGroups.has(group.name) && group['exclude-type'] === 'Direct|Pass|Compatible') {
       group['exclude-type'] = 'Direct|Pass|Compatible|Reject|RejectDrop|PassRule|Dns|Rematch';
     }
   }
+  output.dns['default-nameserver'] = ['https://223.5.5.5/dns-query', 'https://223.6.6.6/dns-query'];
+  delete output.dns['direct-nameserver'];
   const policy = output.dns['nameserver-policy'];
   const servers = policy['rule-set:SKULL_Gemini'];
   const after = '+.generativelanguage.googleapis.com';
   assert.deepEqual(policy[after], servers);
   if (file === SCRIPTS[1]) {
-    output.dns['nameserver-policy'] = Object.fromEntries(Object.entries(policy).flatMap(entry =>
-      entry[0] === after ? [entry, ...additions.map(host => ['+.' + host, servers])] : [entry]));
-    output.dns['nameserver-policy'] = servicePolicies(output.dns['nameserver-policy'], file);
+    const mobile = {};
+    for (const [key, value] of Object.entries(policy)) {
+      mobile[key === '+.pool.ntp.org' ? '+.cn.pool.ntp.org' : key] = value;
+      if (key === after) for (const host of additions) mobile['+.' + host] = servers;
+    }
+    output.dns['nameserver-policy'] = servicePolicies(mobile, file);
     return output;
   }
   output['rule-providers'] = Object.fromEntries(Object.entries(output['rule-providers']).flatMap(entry =>
     entry[0] === 'SKULL_Gemini' ? [entry, ['SKULL_GeminiLocal', inline(gemini)],
-      ['SKULL_CoreProxy', inline(['+.today.ai'])], ['SKULL_NtpLocal', inline(['+.pool.ntp.org'])]] : [entry]));
+      ['SKULL_CoreProxy', inline(['+.today.ai'])], ['SKULL_NtpLocal', inline(['+.cn.pool.ntp.org'])]] : [entry]));
   const remaining = {...policy};
   for (const key of gemini.slice(0, -additions.length)) {
     assert.deepEqual(remaining[key], servers);

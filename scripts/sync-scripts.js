@@ -5,18 +5,42 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
 const targets = {cvr: 'Clash-Verge-Rev-mihomoScript.js', flclash: 'FlClash-mihomoScript.js'};
-const payloads = new Set(['ip-check.list', 'ai-international.list']);
+const inlineLists = ['ip-check.list', 'ai-international.list'];
+const patchLists = ['direct.list', 'proxy.list'];
+const snapshotFile = 'src/patch-snapshots.json';
+const [mode, ...extra] = process.argv.slice(2);
+if (!['--check', '--write', '--refresh-snapshots'].includes(mode) || extra.length) {
+  throw new Error('Usage: node scripts/sync-scripts.js --check|--write|--refresh-snapshots');
+}
 const lf = text => text.replace(/\r\n/g, '\n');
 const read = file => lf(fs.readFileSync(path.join(root, file), 'utf8'));
 const template = read('src/routekit.js.in');
 
-function formatPayload(file, indent) {
-  const domains = read('rules/' + file).split('\n').map(line => line.trim())
+function readDomains(file) {
+  return read('rules/' + file).split('\n').map(line => line.trim())
     .filter(line => line && !line.startsWith('#'));
-  if (!domains.length || new Set(domains).size !== domains.length || domains.some(domain =>
-    !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain) || domain.length > 253)) {
-    throw new Error(`${file}: expected unique, exact hostnames`);
+}
+
+// Hot updates change the remote lists only. Refresh the offline copies explicitly at release time.
+const snapshots = mode === '--refresh-snapshots'
+  ? Object.fromEntries(patchLists.map(file => [file, readDomains(file)]))
+  : JSON.parse(read(snapshotFile));
+const payloads = new Map(inlineLists.map(file => [file, readDomains(file)]));
+for (const file of patchLists) payloads.set(file, snapshots[file]);
+for (const [file, domains] of payloads) {
+  if (!Array.isArray(domains) || !domains.length || new Set(domains).size !== domains.length) {
+    throw new Error(`${file}: expected a nonempty list of unique domains`);
   }
+  for (const domain of domains) {
+    const host = patchLists.includes(file) ? domain.replace(/^\+\./, '') : domain;
+    if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host) || host.length > 253) {
+      throw new Error(`${file}: invalid domain ${domain}`);
+    }
+  }
+}
+
+function formatPayload(file, indent) {
+  const domains = payloads.get(file);
   const rows = [];
   let row = indent;
   for (const domain of domains) {
@@ -51,15 +75,14 @@ function render(client) {
   return lines.join('\n');
 }
 
-const [mode, ...extra] = process.argv.slice(2);
-if (!['--check', '--write'].includes(mode) || extra.length) throw new Error('Usage: node scripts/sync-scripts.js --check|--write');
 const generated = Object.entries(targets).map(([client, file]) => [file, render(client)]);
+if (mode === '--refresh-snapshots') generated.unshift([snapshotFile, JSON.stringify(snapshots, null, 2) + '\n']);
 const stale = [];
 for (const [file, expected] of generated) {
   const absolute = path.join(root, file);
   const actual = fs.existsSync(absolute) ? fs.readFileSync(absolute, 'utf8') : '';
   if (lf(actual) === expected) continue;
-  if (mode === '--write') {
+  if (mode !== '--check') {
     fs.writeFileSync(absolute, actual.includes('\r\n') ? expected.replace(/\n/g, '\r\n') : expected);
     console.log(`Updated ${file}`);
   } else stale.push(file);

@@ -11,11 +11,8 @@ const {ROOT, SCRIPTS, FLCLASH_TRACE, readRuleList} = require('./helpers');
 const {expectedCompat, expectedDiagnostics} = require('./compat-delta');
 const {node} = require('./repair-cases');
 const BASELINE = '3b869b557381110754b8768b39d104be63ee03b2';
-const PROXY_FALLBACK_SNAPSHOT = '0356cb6ad2297128743defd0fbbad82c73efb5d4';
 const baselineOnly = process.argv.includes('--baseline-only');
 if (!process.env.CI) throw new Error('Performance/equivalence audit runs in cloud CI only');
-const fallbackPayload = execFileSync('git', ['show', `${PROXY_FALLBACK_SNAPSHOT}:rules/proxy.list`], {cwd: ROOT, encoding: 'utf8'})
-  .split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('#'));
 const ipCheckPayload = readRuleList('ip-check.list');
 const aiInternationalPayload = readRuleList('ai-international.list');
 const aiInternationalGroup = '国产 AI 国际版';
@@ -120,8 +117,6 @@ function expectedRouting(output, file) {
   };
   const providers = output['rule-providers'];
   providers.SKULL_Lan.payload = ['localhost', '+.lan', '+.local', '+.home.arpa'];
-  providers.SKULL_CustomDirect.payload = ['+.wise.com', '+.transferwise.com', '+.wise.us', '+.wise.jobs', '+.wi.se', '+.16688.store'];
-  providers.SKULL_CustomProxy.payload = fallbackPayload;
   providers.SKULL_OpenAI.payload = ['+.openai.com', '+.chatgpt.com'];
   providers.SKULL_Claude.payload = ['+.anthropic.com', '+.claude.ai'];
   providers.SKULL_IPCheck = {type: 'inline', behavior: 'domain', format: 'text', payload: ipCheckPayload};

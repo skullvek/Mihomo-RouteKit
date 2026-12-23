@@ -73,7 +73,7 @@ for (const file of SCRIPTS) {
       assert.ok((selected?.[1] || out.dns.nameserver).every(url => url.endsWith('#' + exit)), `DNS egress for ${host}`);
     }
     for (const name of ['Microsoft', 'Apple', '游戏平台']) {
-      assert.equal(out['proxy-groups'].find(group => group.name === name)['default-selected'], 'DIRECT');
+      assert.equal(out['proxy-groups'].find(group => group.name === name)['default-selected'], '全球手动');
     }
   }, /DNS egress for google-overlap\.example/);
 
@@ -165,19 +165,19 @@ regression(SCRIPTS[0], 'DNS precedence survives host mapping sort', run => {
   }
 }, /local\.ai\.google\.dev: \+\.ai\.google\.dev/);
 
-regression(SCRIPTS[0], 'NTP direct routing and sorted DNS policy match FlClash', run => {
+regression(SCRIPTS[0], 'China pool routing and sorted DNS policy match FlClash', run => {
   const {rules, dns, 'rule-providers': providers} = run(fixture('direct-proxies'));
-  assert.ok(rules.includes('DOMAIN-SUFFIX,pool.ntp.org,DIRECT'), 'CVR NTP domain rule');
-  assert.ok(rules.includes('AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT'), 'CVR NTP UDP/123 rule');
+  assert.ok(rules.includes('DOMAIN-SUFFIX,cn.pool.ntp.org,DIRECT'), 'CVR NTP domain rule');
+  assert.ok(!rules.includes('AND,((NETWORK,UDP),(DST-PORT,123)),DIRECT'));
   const policy = dns['nameserver-policy'];
   for (const keys of [Object.keys(policy).sort(), Object.keys(policy)]) {
     const key = keys.find(entry => {
       const match = /^rule-set:(.+)$/i.exec(entry);
       const patterns = match ? match[1].split(',').flatMap(name => providers[name]?.payload || []) : entry.split(',');
-      return patterns.some(pattern => matchesDomain('0.pool.ntp.org', pattern));
+      return patterns.some(pattern => matchesDomain('0.cn.pool.ntp.org', pattern));
     });
     const servers = key === undefined ? dns.nameserver : policy[key];
-    assert.ok(servers.length && servers.every(server => server.endsWith('#DIRECT')), `0.pool.ntp.org: ${key}`);
+    assert.ok(servers.length && servers.every(server => server.endsWith('#DIRECT')), `0.cn.pool.ntp.org: ${key}`);
   }
 }, /CVR NTP domain rule/);
 

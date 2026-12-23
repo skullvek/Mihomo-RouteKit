@@ -3,6 +3,7 @@
 account.minimax.io
 agent.minimax.io
 ap-northeast-1.maas.qwencloudapi.com
+ap-southeast-1.maas.qianwenaiapi.com
 ap-southeast-1.maas.qwencloudapi.com
 api-us.minimax.io
 api-uw.minimax.io
@@ -39,6 +40,7 @@ token-plan.ap-southeast-1.maas.aliyuncs.com
 token-plan.maas.qwencloudapi.com
 trae-api-sg.mchost.guru
 trae.ai
+us-east-1.maas.qianwenaiapi.com
 us-east-1.maas.qwencloudapi.com
 work.trae.ai
 workbuddy.ai
