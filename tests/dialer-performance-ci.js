@@ -41,6 +41,40 @@ function leafGroup(count) {
     {name: 'leaf-group', type: 'select', 'include-all-proxies': true, filter: '^leaf-'}
   ]};
 }
+function layeredGroupInput() {
+  const proxies = [];
+  const branchNames = Array.from({length: 4}, (_, index) => 'branch-' + index);
+  for (let index = 0; index < 200; index += 1) {
+    proxies.push(node('dialer-' + index, {'dialer-proxy': 'root'}));
+    proxies.push(node('leaf-' + index));
+  }
+  const groups = branchNames.map((name, branch) => ({
+    name, type: 'select',
+    proxies: Array.from({length: 50}, (_, offset) => 'leaf-' + (branch * 50 + offset))
+  }));
+  groups.push({name: 'root', type: 'select', proxies: branchNames});
+  return {proxies, 'proxy-groups': groups};
+}
+function mixedProviders() {
+  const providers = {};
+  for (let index = 0; index < 4; index += 1) {
+    providers['pool-' + index] = {
+      type: 'inline', filter: '^leaf-',
+      payload: Array.from({length: 100}, (_, i) => node('leaf-' + index + '-' + i))
+    };
+  }
+  return {
+    proxies: Array.from({length: 100}, (_, i) => node('dialer-' + i, {'dialer-proxy': 'pool'})),
+    'proxy-providers': providers,
+    'proxy-groups': [{name: 'pool', type: 'select', use: Object.keys(providers)}]
+  };
+}
+function deepGroups(depth) {
+  const groups = Array.from({length: depth}, (_, i) => ({
+    name: 'group-' + i, type: 'select', proxies: [i + 1 === depth ? 'leaf' : 'group-' + (i + 1)]
+  }));
+  return {proxies: [node('start', {'dialer-proxy': 'group-0'}), node('leaf')], 'proxy-groups': groups};
+}
 function denseCycles(count) {
   const proxies = nodes(count);
   for (const proxy of proxies) proxy['dialer-proxy'] = '自动选择';
@@ -70,7 +104,13 @@ const workCases = [
   {label: 'shared-leaves-1000', input: leafGroup(COUNT), budget: {groupTests: COUNT, reachVisits: COUNT}},
   {label: 'direct-cycles-1000', input: denseCycles(COUNT), budget: {groupTests: COUNT, reachVisits: COUNT}}
 ];
+const sharedGraphs = [
+  {label: 'layered-shared-groups-400', input: layeredGroupInput()},
+  {label: 'mixed-providers-500', input: mixedProviders()},
+  {label: 'deep-groups-200', input: deepGroups(200)}
+];
 const workloads = [
+  ...sharedGraphs,
   {label: 'direct-1000', input: {proxies: nodes(COUNT)}},
   {label: 'inline-1000', input: {'proxy-providers': {p: {
     type: 'inline', filter: '(?i)HK`香港`澳门`台湾`新加坡`韩国`日本`美国`德国`巴西', payload: nodes(COUNT)
@@ -146,15 +186,15 @@ const sources = new Map(SCRIPTS.map(file => [file, {
 for (const [file, {before, after}] of sources) {
   const oldRun = prepare(file, before, true);
   const newRun = prepare(file, after, true);
-  for (const item of workCases) {
+  for (const item of [...workCases, ...sharedGraphs]) {
     const oldResult = oldRun(item.input);
     const newResult = newRun(item.input);
     equalOutput(file, oldResult, newResult, `${file} ${item.label}`);
-    assert.ok(overBudget(oldResult.work, item.budget), `${file} ${item.label}: baseline must exceed the budget`);
+    if (item.budget) assert.ok(overBudget(oldResult.work, item.budget), `${file} ${item.label}: baseline must exceed the budget`);
     const row = {file, label: item.label, before: oldResult.work, after: newResult.work, budget: item.budget};
     console.log('DIALER_WORK ' + JSON.stringify(row));
     evidence.work.push(row);
-    if (overBudget(newResult.work, item.budget)) failures.push(`${file} ${item.label}`);
+    if (item.budget && overBudget(newResult.work, item.budget)) failures.push(`${file} ${item.label}`);
   }
 }
 assert.deepEqual(failures, [], 'Candidate exceeds deterministic dialer graph work budget');

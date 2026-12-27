@@ -20,8 +20,14 @@ const generatedGroups = new Set([
 // Reviewed behavior delta: 套餐信息 is now filtered as a pseudo node in all groups.
 const LEGACY_PSEUDO = '套餐(?:到期|剩余|[:：])';
 const CURRENT_PSEUDO = '套餐(?:到期|剩余|信息|[:：])';
-function alignPseudoPattern(output) {
+function alignGroupPatterns(output) {
   for (const group of output['proxy-groups'] || []) {
+    // The bare continental label America no longer identifies a US exit.
+    if (generatedGroups.has(group.name)) {
+      for (const key of ['filter', 'exclude-filter']) {
+        if (group[key]) group[key] = group[key].replaceAll('|United ?States|America|Los ?Angeles|', '|United ?States|Los ?Angeles|');
+      }
+    }
     if (typeof group['exclude-filter'] === 'string') {
       group['exclude-filter'] = group['exclude-filter'].split(LEGACY_PSEUDO).join(CURRENT_PSEUDO);
     }
@@ -109,7 +115,7 @@ function servicePolicies(policy, file) {
 }
 function expectedCompat(output, file) {
   if (!output || typeof output !== 'object') return output;
-  alignPseudoPattern(output);
+  alignGroupPatterns(output);
   alignAiInternationalPayload(output);
   if (!output.rules?.includes('RULE-SET,SKULL_CustomProxy,国外流量')) return output;
   output['rule-providers'].SKULL_China = withFallback(output['rule-providers'].SKULL_China, CHINA_FALLBACK);

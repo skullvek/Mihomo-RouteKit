@@ -151,6 +151,18 @@ if (baselineOnly) {
   process.exit(0);
 }
 
+// Only region inventory sees the first definition of each static name. Keep all
+// duplicates in the historical alias pass so ordered diagnostics are still compared.
+function expectedRegionInventory(source) {
+  const loop = 'for (const proxy of asArray(config.proxies)) {';
+  assert.equal(source.split(loop).length, 2);
+  return source.replace(loop, [
+    'const inventoryNames = new Set();', loop,
+    'if (inventoryNames.has(proxy.name)) continue;',
+    'inventoryNames.add(proxy.name);'
+  ].join('\n'));
+}
+
 // Compare complete serialized configs AND ordered diagnostics, including every
 // shared QuickJS case, name collisions and uncertain regexp2 semantics.
 const cases = require('./engine-cases').cases.filter(item => !item.intentionalDelta);
@@ -179,7 +191,7 @@ for (const file of SCRIPTS) {
 }
 for (const item of cases) {
   const {before, after} = sources.get(item.script);
-  const oldRun = prepare(item.script, before);
+  const oldRun = prepare(item.script, expectedRegionInventory(before));
   const newRun = prepare(item.script, after);
   const actual = newRun.run(item.input);
   const expected = expectedRouting(oldRun.run(item.input), item.script);
@@ -194,7 +206,7 @@ for (const item of cases) {
 // from one main() invocation to another in a long-lived client runtime.
 for (const file of SCRIPTS) {
   const {before, after} = sources.get(file);
-  const oldRun = prepare(file, before);
+  const oldRun = prepare(file, expectedRegionInventory(before));
   const newRun = prepare(file, after);
   const sequence = cases.filter(item => item.script === file).slice().reverse();
   for (const item of sequence) {

@@ -1,6 +1,7 @@
-"""Scheduled CI only. Check published MRS files and audit both clients against one geosite revision."""
+"""Upstream CI only. Check published MRS files and audit both clients against one geosite revision."""
 from concurrent.futures import ThreadPoolExecutor
 from compression import zstd
+import hashlib
 import io
 import json
 import os
@@ -8,6 +9,7 @@ from pathlib import Path
 import re
 import struct
 import subprocess
+import tempfile
 import time
 import urllib.request
 
@@ -35,7 +37,7 @@ URL = re.compile(r'https://fastly\.jsdelivr\.net/gh/MetaCubeX/meta-rules-dat@met
 HEADER = struct.Struct('>4sBqq')
 
 
-def check(item):
+def check(item, directory):
     name, (url, behavior, limit) = item
     match = URL.fullmatch(url)
     if not match or limit != 16 * 1024 * 1024:
@@ -63,7 +65,9 @@ def check(item):
                         raise ValueError('decompressed resource exceeds audit limit')
                 if size <= extra:
                     raise ValueError('missing MRS payload')
-            print(f'{name}: {count} rules, {len(data)} bytes', flush=True)
+            (directory / f'{name}.mrs').write_bytes(data)
+            digest = hashlib.sha256(data).hexdigest()
+            print(f'{name}: {count} rules, {len(data)} bytes, sha256={digest}', flush=True)
             return name, None
         except (OSError, EOFError, ValueError, struct.error, zstd.ZstdError) as error:
             if attempt == 2:
@@ -257,8 +261,18 @@ def main():
     manifest = desktop['mrs']
     if manifest != mobile['mrs'] or len(manifest) != 38 or len({v[0] for v in manifest.values()}) != 38:
         raise SystemExit('Expected the same 38 distinct MRS resources on both clients')
+    directory = Path(tempfile.mkdtemp(prefix='mihomo-ci-upstream-', dir=os.environ['RUNNER_TEMP']))
     with ThreadPoolExecutor(max_workers=4) as pool:
-        failures = [f'{name}: {error}' for name, error in pool.map(check, manifest.items()) if error]
+        results = pool.map(lambda item: check(item, directory), manifest.items())
+        failures = [f'{name}: {error}' for name, error in results if error]
+    if not failures:
+        # Exercise these exact CDN bytes independently of the text revision below.
+        (directory / 'audit.json').write_text(json.dumps({'clients': clients, 'cases': CASES}), encoding='utf-8')
+        binary = Path(os.environ['RUNNER_TEMP']) / 'mihomo' / 'mihomo'
+        core = subprocess.run(['node', 'tests/mihomo-ci.js', binary, os.environ['MIHOMO_VERSION'],
+                               '--upstream', directory], cwd=ROOT)
+        if core.returncode:
+            failures.append('Mihomo CDN MRS route audit failed')
     # A CDN failure must still fail the run, but the independent text audit can continue.
     for failure in failures:
         print(f'::error::{failure}', flush=True)

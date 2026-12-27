@@ -37,6 +37,10 @@ if (require.main === module) {
   for (const script of SCRIPTS) for (const {label, input} of require('./compat-cases')) {
     cases.push({script, label: 'compat-' + label, input});
   }
+  for (const script of SCRIPTS) {
+    const invalid = Object.fromEntries(Array.from({length: 11}, (_, i) => ['provider-' + i, null]));
+    cases.push({script, label: 'invalid-provider-summary', input: {'proxy-providers': invalid}});
+  }
   for (const item of cases) {
     item.diagnostics = [];
     item.expected = execute(item.script, item.input, {diagnostics: item.diagnostics});

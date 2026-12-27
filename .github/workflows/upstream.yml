@@ -1,6 +1,17 @@
 name: Check upstream rule files
 
 on:
+  push:
+    paths:
+      - 'rules/direct.list'
+      - 'rules/proxy.list'
+      - 'rules/ip-check.list'
+      - 'rules/ai-international.list'
+      - 'src/patch-snapshots.json'
+      - 'tests/upstream.py'
+      - 'tests/routing-ci.js'
+      - 'tests/mihomo-ci.js'
+      - '.github/workflows/upstream.yml'
   schedule:
     - cron: '17 4 * * 1'
   workflow_dispatch:
@@ -12,6 +23,9 @@ jobs:
   upstream:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      MIHOMO_VERSION: v1.19.35
+      MIHOMO_SHA256: '1230ba33f77f9da3a79583a4ebaacf12c4fb61884a4e9f178e96ced3f685f72a'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -22,5 +36,22 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.14'
-      - name: Check the published MRS files and both clients' routes and DNS at one geosite revision
+      - name: Verify pinned Mihomo archive (Linux amd64)
+        run: |
+          mkdir -p "$RUNNER_TEMP/mihomo"
+          curl --fail --location --retry 3 \
+            "https://github.com/MetaCubeX/mihomo/releases/download/$MIHOMO_VERSION/mihomo-linux-amd64-$MIHOMO_VERSION.gz" \
+            --output "$RUNNER_TEMP/mihomo/mihomo.gz"
+          printf '%s  %s\n' "$MIHOMO_SHA256" "$RUNNER_TEMP/mihomo/mihomo.gz" | sha256sum --check -
+          gunzip "$RUNNER_TEMP/mihomo/mihomo.gz"
+          chmod 755 "$RUNNER_TEMP/mihomo/mihomo"
+      - name: Check CDN MRS routes in Mihomo and compare text routes and DNS
         run: python tests/upstream.py
+      - name: Upload isolated MRS route logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: upstream-route-logs
+          path: ${{ runner.temp }}/mihomo-ci-upstream-*/*.log
+          if-no-files-found: ignore
+          retention-days: 7

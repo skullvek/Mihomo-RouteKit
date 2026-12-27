@@ -674,4 +674,68 @@ async function offlineFallbackRuntime(script, directory, origin, tools) {
   }
 }
 
-module.exports = {routingRuntime, fakeIpRuntime, offlineFallbackRuntime};
+// The upstream audit passes the ordinary HTTPS rules in script order. Even DIRECT
+// is represented by a selector ending at a local reject marker, with DNS disabled.
+async function upstreamRuntime(client, cases, directory, tools) {
+  const {binary, request, eventually, stop, runCheck} = tools;
+  const [inbound, controller] = await corePorts(2);
+  const providers = {};
+  for (const [name, [, behavior]] of Object.entries(client.mrs)) {
+    providers[name] = {type: 'file', behavior, format: 'mrs', path: path.join(directory, name + '.mrs')};
+  }
+  for (const [name, payload] of Object.entries(client.local)) {
+    providers[name] = {type: 'inline', behavior: 'domain', format: 'text', payload};
+  }
+  const targets = new Set();
+  const rules = client.rules.map(rule => {
+    const fields = rule.split(',');
+    const index = fields.at(-1) === 'no-resolve' ? fields.length - 2 : fields.length - 1;
+    const name = 'Audit-' + fields[index];
+    targets.add(name);
+    fields[index] = name;
+    return fields.join(',');
+  });
+  const config = {
+    mode: 'rule', 'log-level': 'info', 'find-process-mode': 'off', 'geo-auto-update': false,
+    'bind-address': '127.0.0.1', 'allow-lan': false, 'mixed-port': inbound,
+    'external-controller': '127.0.0.1:' + controller, dns: {enable: false}, tun: {enable: false}, ntp: {enable: false},
+    proxies: [{name: 'RouteMarker', type: 'reject'}],
+    'proxy-groups': [...targets].map(name => ({name, type: 'select', proxies: ['RouteMarker']})),
+    'rule-providers': providers, rules
+  };
+  const configPath = path.join(directory, client.script + '.json');
+  fs.writeFileSync(configPath, JSON.stringify(config));
+  await runCheck(configPath, directory);
+  const child = spawn(binary, ['-d', directory, '-f', configPath], {stdio: ['ignore', 'pipe', 'pipe']});
+  const closed = once(child, 'close');
+  let log = '';
+  child.stdout.on('data', data => { log += data; });
+  child.stderr.on('data', data => { log += data; });
+  try {
+    await eventually('MRS providers ready', child, () => log, async () => {
+      const result = await request('http://127.0.0.1:' + controller + '/providers/rules');
+      for (const name of Object.keys(client.mrs)) assert.ok(result.providers[name]?.ruleCount > 0, name);
+    });
+    let checked = 0;
+    for (const [expected, , hosts] of cases) {
+      for (const host of hosts) {
+        const start = log.length;
+        await sendHttpConnect(inbound, host, 443, async target => {
+          const line = await eventually('MRS route ' + host, child, () => log, () => {
+            const route = log.slice(start).split('\n').find(row => row.includes('[TCP]') && row.includes(target + ' ') && row.includes(' using '));
+            assert.ok(route, 'waiting for route marker');
+            return route;
+          });
+          assert.ok(line.includes(' using Audit-' + expected + '[RouteMarker]'), client.script + ' expected ' + expected + ': ' + line);
+        });
+        checked += 1;
+      }
+    }
+    assert.ok(checked > 0);
+    console.log(client.script + ': verified ' + checked + ' HTTPS routes against the downloaded MRS files');
+  } finally {
+    await stop(child, closed);
+    fs.writeFileSync(path.join(directory, client.script + '.log'), log);
+  }
+}
+module.exports = {routingRuntime, fakeIpRuntime, offlineFallbackRuntime, upstreamRuntime};

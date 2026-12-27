@@ -5,6 +5,24 @@ const loop = '127.0.0.1:0,127.0.0.1:9';
 const objectTunnel = {network: ['udp'], address: '127.0.0.1:0', target: '127.0.0.1:9', proxy: 'DIRECT'};
 module.exports = [
   {
+    label: 'regions-after-static-dedup',
+    input: {proxies: [{name: '日本01', type: 'direct'}, node('日本01'), node('香港01'), {name: '香港01', type: 'direct'}]},
+    regions: ['香港聚合'], absentGroups: ['日本自动'], diagnostic: '重复节点名',
+    members: {全球手动: ['香港01'], 自动选择: ['香港01'], 香港自动: ['香港01']}
+  },
+  {
+    label: 'continent-and-us',
+    input: {proxies: [node('Brazil - South America'), node('United States 01'), node('Canada - North America')]},
+    regions: ['美国聚合', '其他地区'],
+    members: {美国自动: ['United States 01'], 其他自动: ['Brazil - South America', 'Canada - North America'],
+      全球手动: ['United States 01', 'Brazil - South America', 'Canada - North America']}
+  },
+  {
+    label: 'continent-only-provider',
+    input: {'proxy-providers': {p: {type: 'inline', payload: [node('Mexico - Latin America｜US')]}}},
+    regions: ['其他地区'], members: {其他自动: ['Mexico - Latin America｜US']}
+  },
+  {
     label: 'active-static-fallback-dialer',
     input: {proxies: [node('JP01', {'dialer-proxy': 'empty'}), node('HK01', {'dialer-proxy': 'active'})],
       'proxy-groups': [

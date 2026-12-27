@@ -1,5 +1,5 @@
 // FlClash 扩展脚本（Android / Windows / macOS / Linux）
-// Version: 2026.12.23-r1
+// Version: 2026.12.27-r1
 // 生成自 src/routekit.js.in；维护者请使用 scripts/sync-scripts.js。
 // 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；地区聚合（自动测速 + 手动节点，按订阅实际地区动态出现）。
 // 用法：新建脚本并粘贴全文；当前订阅 -> 扩展/覆写 -> 脚本，选中本脚本。
@@ -12,7 +12,6 @@ function main(config) {
     ? config["proxy-groups"]
     : [];
   // ---------- 0. 基础检查：保留机场 proxies / proxy-providers ----------
-  const directProxyCount = Array.isArray(config.proxies) ? config.proxies.length : 0;
   const rawProviders = config["proxy-providers"];
   const malformedProviders = rawProviders != null &&
     (typeof rawProviders !== "object" || Array.isArray(rawProviders));
@@ -93,13 +92,29 @@ function main(config) {
     providerNames.push(name);
   }
   const providerCount = providerNames.length;
-  if (directProxyCount === 0 && providerCount === 0) return config;
+  const finish = () => {
+    if (issueCount > 0) {
+      const detail = omittedCount
+        ? `已省略 ${omittedCount} 条日志；分类：${[...issueCounts].map(([category, count]) => `${category} ${count}`).join("、")}`
+        : "逐条原因见上方日志";
+      writeLog(`本次共 ${issueCount} 处异常已按降级策略处理，${detail}`);
+    }
+    return config;
+  };
+  if (!asArray(config.proxies).length && providerCount === 0) return finish();
+  // 静态节点只认首条有效定义。保留原顺序，在处理别名时按订阅顺序报告重复项。
+  const firstStaticIndex = new Map();
   if (Array.isArray(config.proxies)) {
-    config.proxies = config.proxies.filter((proxy) => {
-      if (proxy && typeof proxy.name === "string" && typeof proxy.type === "string") return true;
-      report("节点类型", "已忽略名称或类型无效的静态节点");
-      return false;
-    });
+    const valid = [];
+    for (const proxy of config.proxies) {
+      if (!proxy || typeof proxy.name !== "string" || typeof proxy.type !== "string") {
+        report("节点类型", "已忽略名称或类型无效的静态节点");
+        continue;
+      }
+      if (!firstStaticIndex.has(proxy.name)) firstStaticIndex.set(proxy.name, valid.length);
+      valid.push(proxy);
+    }
+    config.proxies = valid;
   } else if (config.proxies != null) {
     delete config.proxies;
     report("节点类型", "原配置的 proxies 不是数组，已忽略");
@@ -238,7 +253,7 @@ function main(config) {
     kr: "🇰🇷|韩国|韓國|Korea|Seoul|(?:^|[^A-Za-z｜|])(?:KR|KOR|ICN|GMP)(?:[0-9]|[^A-Za-z]|$)",
     sg: "🇸🇬|新加坡|狮城|獅城|Singapore|(?:^|[^A-Za-z｜|])(?:SG(?:P)?|SIN|XSP)(?:[0-9]|[^A-Za-z]|$)",
     jp: "🇯🇵|日本|东京|東京|大阪|Japan|Tokyo|Osaka|(?:^|[^A-Za-z｜|])(?:JP(?:N)?|NRT|HND|KIX|CTS|FUK)(?:[0-9]|[^A-Za-z]|$)",
-    us: "🇺🇸|美国|美國|美[.·|｜_\\s-]|United ?States|America|Los ?Angeles|洛杉矶|洛杉磯|San ?Jose|圣何塞|聖何塞|Seattle|西雅图|西雅圖|New ?York|纽约|紐約|Phoenix|凤凰城|鳳凰城|Salt ?Lake(?: ?City)?|盐湖城|鹽湖城|San ?Francisco|旧金山|舊金山|Dallas|达拉斯|達拉斯|Chicago|芝加哥|Las ?Vegas|拉斯维加斯|拉斯維加斯|Ashburn|阿什本|Boston|波士顿|波士頓|Miami|迈阿密|邁阿密|Denver|丹佛|Houston|休斯顿|休士頓|Austin|奥斯汀|奧斯汀|Washington ?D\\.?C\\.?|华盛顿(?:特区)?|華盛頓(?:特區)?|(?:^|[^A-Za-z｜|])(?:LAX|SJC|SEA|NYC|PHX|SLC|SFO|DFW|ORD|LAS|IAD|BOS|MIA|DEN|IAH|HOU|DCA|US|USA)(?:[0-9]|[^A-Za-z]|$)",
+    us: "🇺🇸|美国|美國|美[.·|｜_\\s-]|United ?States|Los ?Angeles|洛杉矶|洛杉磯|San ?Jose|圣何塞|聖何塞|Seattle|西雅图|西雅圖|New ?York|纽约|紐約|Phoenix|凤凰城|鳳凰城|Salt ?Lake(?: ?City)?|盐湖城|鹽湖城|San ?Francisco|旧金山|舊金山|Dallas|达拉斯|達拉斯|Chicago|芝加哥|Las ?Vegas|拉斯维加斯|拉斯維加斯|Ashburn|阿什本|Boston|波士顿|波士頓|Miami|迈阿密|邁阿密|Denver|丹佛|Houston|休斯顿|休士頓|Austin|奥斯汀|奧斯汀|Washington ?D\\.?C\\.?|华盛顿(?:特区)?|華盛頓(?:特區)?|(?:^|[^A-Za-z｜|])(?:LAX|SJC|SEA|NYC|PHX|SLC|SFO|DFW|ORD|LAS|IAD|BOS|MIA|DEN|IAH|HOU|DCA|US|USA)(?:[0-9]|[^A-Za-z]|$)",
     // 挪威保留国旗/中文/英文/NOR；不使用易与 No.01 编号混淆的两字母 NO。
     eu: "🇪🇺|🇬🇧|🇩🇪|🇫🇷|🇳🇱|🇪🇸|🇮🇹|🇨🇭|🇸🇪|🇫🇮|🇳🇴|🇵🇱|🇮🇪|🇦🇹|🇧🇪|🇨🇿|🇩🇰|🇵🇹|🇬🇷|🇮🇸|🇱🇺|欧洲|歐洲|Europe|European|英国|英國|法国|法國|德国|德國|荷兰|荷蘭|西班牙|意大利|瑞士|瑞典|芬兰|挪威|Norway|波兰|爱尔兰|奥地利|比利时|捷克|丹麦|葡萄牙|希腊|冰岛|卢森堡|维也纳|布鲁塞尔|布拉格|哥本哈根|里斯本|雅典|雷克雅未克|London|Paris|Frankfurt|Amsterdam|Madrid|Milan|Zurich|Stockholm|Helsinki|Oslo|Warsaw|Dublin|Vienna|Brussels|Prague|Copenhagen|Lisbon|Athens|Reykjavik|(?:^|[^A-Za-z｜|])(?:EU|UK|GB|GBR|DE|DEU|FR|FRA|NL|NLD|ES|ESP|IT|ITA|CH|CHE|SE|SWE|FI|FIN|NOR|PL|POL|IE|IRL|AT|AUT|BE|BEL|CZ|CZE|DK|DNK|PT|PRT|GR|GRC)(?:[0-9]|[^A-Za-z]|$)"
   };
@@ -276,22 +291,29 @@ function main(config) {
   // 缓存仅限本次 main；保留逐名称、逐 trusted 的三值安全检查。
   // 表达式无 g/y 标志，可复用；编译失败缓存为 null，仍表示未知而非不匹配。
   const compiledPatterns = new Map();
+  const analyzedPatterns = new Map();
   const patternMatches = (pattern, name, trusted = false) => {
     if (!pattern) return false;
     if (typeof pattern !== "string" || typeof name !== "string") return null;
-    let unknown = false;
-    for (const part of pattern.split("`")) {
-      const flags = part.indexOf("(?i)") === 0 ? "i" : "";
-      const body = flags ? part.slice(4) : part;
-      if (!trusted) {
-        // 只推断可确认的共同子集；不靠加 u 标志假装支持 .NET/Unicode。
+    let analysis = analyzedPatterns.get(pattern);
+    if (!analysis) {
+      analysis = pattern.split("`").map((part) => {
+        const flags = part.indexOf("(?i)") === 0 ? "i" : "";
+        const body = flags ? part.slice(4) : part;
         const unescaped = body.replace(/\\[\\.^$|?*+()[\]{}\/-]/g, "");
-        if (/\\|\(\?(?!:)|\[\^|\-\[|\.|[\uD800-\uDFFF]/.test(unescaped) ||
-            (/[$^]/.test(body) && /[\r\n\u2028\u2029]/.test(name)) ||
-            (flags && /[^\x00-\x7F]/.test(body + name))) {
-          unknown = true;
-          continue;
-        }
+        const unsupported = /\\|\(\?(?!:)|\[\^|\-\[|\.|[\uD800-\uDFFF]/.test(unescaped) ||
+          (flags && /[^\x00-\x7F]/.test(body));
+        return {part, flags, body, unsupported, anchored: /[$^]/.test(body)};
+      });
+      analyzedPatterns.set(pattern, analysis);
+    }
+    let unknown = false;
+    for (const {part, flags, body, unsupported, anchored} of analysis) {
+      // 同一表达式在不同节点名、可信组和订阅组中可能得到不同的三值结果。
+      if (!trusted && (unsupported || (anchored && /[\r\n\u2028\u2029]/.test(name)) ||
+          (flags && /[^\x00-\x7F]/.test(name)))) {
+        unknown = true;
+        continue;
       }
       let expression = compiledPatterns.get(part);
       if (expression === undefined) {
@@ -366,7 +388,8 @@ function main(config) {
         if (ranks.size === REGION_DEFS.length) return ranks;
       }
     }
-    for (const proxy of asArray(config.proxies)) {
+    for (const index of firstStaticIndex.values()) {
+      const proxy = config.proxies[index];
       if (!isProxyCandidate(proxy) || !proxy.name || PSEUDO_NODE_RE.test(proxy.name)) continue;
       ranks.add(manualRegionRank(proxy.name));
       if (ranks.size === REGION_DEFS.length) break;
@@ -1027,15 +1050,13 @@ function main(config) {
     }
     const providerNameSet = new Set(providerNames);
     const nodeAliases = new Map();
-    const seenNodes = new Set();
     const nodes = new Map();
-    for (let proxy of originalProxies) {
-      if (!proxy || typeof proxy.name !== "string") continue;
-      if (seenNodes.has(proxy.name)) {
+    for (let index = 0; index < originalProxies.length; index += 1) {
+      let proxy = originalProxies[index];
+      if (firstStaticIndex.get(proxy.name) !== index) {
         report("重名", `订阅中存在重复节点名「${proxy.name}」，已跳过重复项`);
         continue;
       }
-      seenNodes.add(proxy.name);
       if (newNames.has(proxy.name) || builtins.has(proxy.name)) {
         const originalName = proxy.name;
         const alias = uniqueAlias(`__SKULL_NODE__${originalName}`);
@@ -1725,12 +1746,5 @@ function main(config) {
     "store-fake-ip": true
   };
 
-  if (issueCount > 0) {
-    const detail = omittedCount
-      ? `已省略 ${omittedCount} 条日志；分类：${[...issueCounts].map(([category, count]) => `${category} ${count}`).join("、")}`
-      : "逐条原因见上方日志";
-    writeLog(`本次共 ${issueCount} 处异常已按降级策略处理，${detail}`);
-  }
-
-  return config;
+  return finish();
 }

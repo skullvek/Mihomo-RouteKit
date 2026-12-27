@@ -11,7 +11,7 @@ const {spawn} = require('node:child_process');
 const {once} = require('node:events');
 const {SCRIPTS, execute, fixture} = require('./helpers');
 const {cases, node} = require('./repair-cases');
-const {routingRuntime, fakeIpRuntime, offlineFallbackRuntime} = require('./routing-ci');
+const {routingRuntime, fakeIpRuntime, offlineFallbackRuntime, upstreamRuntime} = require('./routing-ci');
 const {healthRuntime} = require('./health-ci');
 const compatCases = require('./compat-cases');
 const binary = path.resolve(process.argv[2] || '');
@@ -202,6 +202,15 @@ async function main() {
   } finally {
     clearTimeout(versionTimer);
     await stop(version, versionClosed);
+  }
+  if (process.argv[4] === '--upstream') {
+    const directory = path.resolve(process.argv[5]);
+    const audit = JSON.parse(fs.readFileSync(path.join(directory, 'audit.json'), 'utf8'));
+    assert.deepEqual(audit.clients.map(client => client.script), SCRIPTS);
+    for (const client of audit.clients) {
+      await upstreamRuntime(client, audit.cases, directory, {binary, request, eventually, stop, runCheck});
+    }
+    return;
   }
   let remoteNodes = [node('香港备用')];
   let directAvailable = false;

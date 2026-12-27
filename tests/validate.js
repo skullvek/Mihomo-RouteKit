@@ -83,7 +83,17 @@ for (const file of SCRIPTS) {
   }
   test(`${file}: empty subscription preserved`, () => {
     const input = {rules: ['MATCH,DIRECT'], dns: {enable: false}};
-    assert.deepEqual(execute(file, input), input);
+    const diagnostics = [];
+    assert.deepEqual(execute(file, input, {diagnostics}), input);
+    assert.deepEqual(diagnostics, []);
+  });
+  test(`${file}: invalid provider-only subscriptions report the full count`, () => {
+    const diagnostics = [];
+    const invalid = Object.fromEntries(Array.from({length: 11}, (_, i) => ['provider-' + i, null]));
+    const out = execute(file, {'proxy-providers': invalid}, {diagnostics});
+    assert.deepEqual(out, {'proxy-providers': {}});
+    assert.equal(diagnostics.length, 9);
+    assert.match(diagnostics.at(-1), /本次共 11 处异常.*已省略 3 条日志.*代理提供者 11/);
   });
   test(`${file}: core design contracts`, () => {
     const c = execute(file, fixture('direct-proxies'));
@@ -321,6 +331,12 @@ for (const file of SCRIPTS) {
     assert.deepEqual(groups.filter(g => matches(g, '🇲🇴澳门01｜HK｜三网优化×0.5')).map(g => g.name), ['澳门聚合']);
     // 未收录国旗（🇧🇷）即使带 HK 中转标签也只进「其他地区」。
     assert.deepEqual(groups.filter(g => matches(g, '🇧🇷巴西01｜HK｜三网优化')).map(g => g.name), ['其他地区']);
+    for (const label of ['🇧🇷 Brazil - South America', '🇨🇦 Canada - North America', 'Mexico - Latin America']) {
+      assert.deepEqual(groups.filter(g => matches(g, label)).map(g => g.name), ['其他地区'], label);
+    }
+    for (const label of ['US01', 'USA', 'United States of America', '🇺🇸 America']) {
+      assert.deepEqual(groups.filter(g => matches(g, label)).map(g => g.name), ['美国聚合'], label);
+    }
     // 名字里没有分隔符时，仍按名字中的地区标识归类。
     assert.deepEqual(groups.filter(g => matches(g, '线路-hkg02')).map(g => g.name), ['香港聚合']);
   });
@@ -501,6 +517,7 @@ for (const file of SCRIPTS) {
     const providerOut = execute(file, providers, {diagnostics: providerDiagnostics});
     assert.deepEqual(providerOut['proxy-providers'], {});
     assert.ok(providerDiagnostics.some((message) => message.includes('不是映射')));
+    assert.match(providerDiagnostics.at(-1), /本次共 1 处异常.*逐条原因见上方日志/);
     assert.equal(Object.hasOwn(providerOut, 'proxy-groups'), false);
 
     if (file === SCRIPTS[0]) {

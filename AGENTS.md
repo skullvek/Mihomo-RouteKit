@@ -34,7 +34,7 @@
 | `tests/performance-ci.js` | 云端等价性能门禁与基准 | 固定优化前 SHA，完整输出 + 有序告警对拍（含复用 VM），构造次数门禁，计时仅作证据；有意改行为时需同步审查基线与契约 |
 | `tests/engine-cases.js` + `tests/quickjs_check.py` | Node ↔ 真实 QuickJS 对照 | 只在 CI 跑（本地通常没有 `quickjs`） |
 | `.github/workflows/validate.yml` | push / PR / 手动触发 | 生成一致性、Node、QuickJS、两个 Mihomo 版本及 `tests/host-ci/` 的 CVR 和 Concord 检查 |
-| `.github/workflows/upstream.yml` / `tests/upstream.py` | 每周及手动触发 | 检查上游 `.mrs` 可用性和格式，核对文本规则下代表域名的业务与 DNS 分流，并报告 CN / Foreign 重叠变化 |
+| `.github/workflows/upstream.yml` / `tests/upstream.py` | 清单与快照等变更推送、每周及手动触发 | 检查上游 `.mrs` 可用性和格式，使用隔离 Mihomo 核对 CDN 文件分流，核对文本规则下代表域名的业务与 DNS 分流，并报告 CN / Foreign 重叠变化 |
 | `assets/proxy-groups.png` | README「结构总览」用的结构图 | 组顺序或默认值变了必须重画，**图不能与脚本矛盾** |
 | `README.md` | 用户文档 | 见第 5 节的同步点清单 |
 

@@ -41,11 +41,11 @@
 | 常用国际服务 | Google、GitHub、X、YouTube、流媒体（Netflix / Disney+ / Prime Video / HBO Max / Spotify / TikTok）、Telegram、WhatsApp（域名 + Meta 网段 + 可识别的桌面进程，LAN 优先）、Microsoft、Apple 各有独立策略组，首次默认 `全球手动`。已收录的 Google 中国站、Apple CN 和 Microsoft CN 优先直连 |
 | 游戏平台 | 首次默认 `全球手动`，已收录的国内游戏与下载 CDN 优先直连 |
 | 地区节点 | 香港、澳门、台湾、新加坡、韩国、日本、美国、欧洲、其他地区；节点清单完整时，仅为有节点的地区建组；支持自动测速与手动选择 |
-| 节点整理 | 过滤公告 / 流量提示等伪节点；内联节点按地区分桶、同地区保留订阅原顺序；欧洲与「其他地区」再按国家分组 |
+| 节点整理 | 过滤公告 / 流量提示等伪节点；静态节点先去重再裁剪地区；内联节点按地区分桶、同地区保留订阅原顺序；欧洲与「其他地区」再按国家分组 |
 | Provider | 补齐缺失的健康检查参数，保留显式的 `enable: false`。自动测速组可能另行探测 |
 | DNS | 国内域名使用国内 DoH，国际服务、境外及未分类查询默认通过代理访问境外 DoH。直连拨号也遵循域名解析策略 |
 | 兼容性 | 处理旧组、子规则、两种 tunnel 写法及规则集重名；畸形 `proxy-providers` / Fake-IP 条目 / CVR tun 降级并告警。高频告警按类型采样并保留总数 |
-| 执行效率 | 节点改名/去重后只排序一次；地区单次分类；单次执行内复用编译正则；无节点 dialer 时跳过有效成员图（仍修复引用与纯组循环） |
+| 执行效率 | 节点改名/去重后只排序一次；地区单次分类；单次执行内复用正则预处理和编译结果；无节点 dialer 时跳过有效成员图（仍修复引用与纯组循环） |
 | TUN 管理 | Clash Verge Rev 仅补齐缺失的 TUN 默认项；FlClash 的 VPN / TUN 由 App 管理 |
 
 ## 快速开始
@@ -54,10 +54,10 @@
 
 | 客户端 | 平台 | 脚本版本 | 脚本 |
 | --- | --- | --- | --- |
-| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.23-r1` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
-| **FlClash** | Android / Windows / macOS / Linux | `2026.12.23-r1` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
+| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.27-r1` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
+| **FlClash** | Android / Windows / macOS / Linux | `2026.12.27-r1` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
 
-> 两份脚本顶部版本标识当前统一为 `2026.12.23-r1`，并非每次补丁提交都修改版本标识。
+> 两份脚本顶部版本标识当前统一为 `2026.12.27-r1`，并非每次补丁提交都修改版本标识。
 
 > **从旧版升级**时，客户端可能恢复已保存的选择。要让国际服务走代理，请在规则模式下检查 `Microsoft`、`Apple` 和 `游戏平台`，将仍选为 `DIRECT` 的组切到 `全球手动`。已收录的中国区服务和国内游戏下载仍优先直连。FlClash 用户请同时刷新 `SKULL_CustomDirect` 和 `SKULL_CustomProxy` 两个规则集。
 >
@@ -309,6 +309,7 @@ AI 组选项仅包含：
 
 **这 9 个地区组不是固定出现的。** 脚本在覆写时先扫描订阅节点，只有真正存在该地区节点的地区才建组：机场只卖新加坡时，主界面只有 `新加坡聚合`，`香港聚合` / `日本聚合` / … / `其他地区` 都不会出现，AI 组、服务组与 `国外流量` 的选项也随之收缩。
 
+- 静态节点按名称去重，同名时保留第一条名称和类型为字符串的定义。地区裁剪与 `全球手动` 都按这份清单筛选节点。
 - 确定性裁剪时，地区判定正则与优先级沿用地区组自身的 `filter` / `exclude-filter`；未知清单则保守保留入口，个别组可能暂时为空。
 - 清单可确认时，`其他地区` 只在存在无法归类的节点（例如土耳其、巴西）时出现；清单未知时也保留。
 - 只有 payload 可完整枚举、字段有效、改名可预测且过滤语义可确认的 `type: inline` provider，才用于确定性裁剪。`filter` / `exclude-filter` / `exclude-type` 先匹配原始名称和 YAML 类型，前后缀改名只影响后续地区归属；地区优先级不变。
@@ -347,7 +348,7 @@ AI 组选项仅包含：
 
 机场代码按字母边界匹配，支持 `SIN02`、`NRT Premium 01` 等命名，不会把 `SINGLE` 误判为新加坡；分隔符 `｜` / `|` 不算字母边界，所以 `…｜HK｜…` 这种中转标签也不会被当成香港。
 
-美国识别额外覆盖 Los Angeles、San Jose、Seattle、New York、Phoenix、Salt Lake City、San Francisco、Dallas、Chicago、Las Vegas、Ashburn、Boston、Miami、Denver、Houston、Austin、Washington D.C. 等常见节点名。
+美国识别支持 `United States`、`US`、`USA` 和美国国旗。仅含 `America`、`North America`、`South America` 或 `Latin America` 的节点归入「其他地区」。美国城市名还覆盖 Los Angeles、San Jose、Seattle、New York、Phoenix、Salt Lake City、San Francisco、Dallas、Chicago、Las Vegas、Ashburn、Boston、Miami、Denver、Houston、Austin、Washington D.C. 等常见节点名。
 
 欧洲识别覆盖英国、德国、法国、荷兰、西班牙、意大利、瑞士、瑞典、芬兰、挪威、波兰、爱尔兰、奥地利、比利时、捷克、丹麦、葡萄牙、希腊、冰岛、卢森堡等常见区域标识，并支持 Vienna / Brussels / Prague / Copenhagen / Lisbon / Athens / Reykjavik 等城市名。
 
@@ -653,7 +654,7 @@ FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 D
 > [!NOTE]
 > 客户端在脚本执行失败时可能中止或放弃本次覆写，因此脚本优先采用“就地降级 + 日志告警”，而不是直接抛错。对于无法安全解析的依赖，降级目标使用 `REJECT` 而不是 `DIRECT`，避免未知流量意外直连。
 
-日志带 `[SKULL]` 前缀。每类异常最多展示 8 条样本，一次运行最多输出 64 条详情（含提示），长文本按 640 个 UTF-16 码元截断。另留一条异常总数汇总，有省略时列出分类计数。日志接口不可用时仍继续生成配置。
+日志带 `[SKULL]` 前缀。每类异常最多展示 8 条样本，一次运行最多输出 64 条详情（含提示），长文本按 640 个 UTF-16 码元截断。出现异常时另留一条总数汇总，有省略时列出分类计数。清理无效 provider 后提前返回时也会输出汇总。日志接口不可用时仍继续生成配置。
 
 - 畸形输入降级：非映射的 `proxy-providers`、兼容 blacklist 模式下 `fake-ip-filter` 的非字符串条目、缺失或不兼容的规则集引用，以及 Clash Verge Rev 非对象 `tun` 会被忽略或按缺失项补齐，并记录 `[SKULL]` 告警，避免把畸形值原样交给内核。
 
@@ -853,7 +854,7 @@ JavaScript 排序只能直接处理 `config.proxies` 中已经展开的节点。
 - Mihomo v1.19.33 和 v1.19.35 分别校验 Linux amd64 下载包 SHA-256 和内核版本。保留规则、DNS 及 tunnel 依赖进行合成配置 `-t`，同时检查退出码和 `test is successful` 日志。
 - 性能门禁：以固定优化前提交为基线，用 [`compat-delta.js`](./tests/compat-delta.js) 明列有意变化，严格对比完整配置和有序诊断（新 VM / 复用 VM）；1000 节点静态、inline 和带拨号配置的负载有动态 `RegExp` 构造次数上限。另以 500 节点纯拨号链检查遍历次数上限，并覆盖通向节点环和组环的链路；同 runner 预热后交替测量 9 次中位数，上传 `routekit-performance` 数据，不把网络延迟或带宽算作提速
 - 隔离运行态 `/proxies` 校验排除成员、类型/Unicode、provider 改名过滤/类型排除、HTTP fallback 更新后的日本/美国成员与畸形 `use`；另行断言脚本输出 dialer，避免仅检查成员遗漏误切
-- 独立检查桌面端键排序后的 DNS、直连拨号复用解析缓存、代理 DNS 失败时的出口、私网反向解析、Gemini 下载失败时的路由、Fake-IP 过滤和真实 `url-test` 的启动请求。拨号图工作量和耗时另存到 `routekit-dialer-performance`。
+- 独立检查桌面端键排序后的 DNS、直连拨号复用解析缓存、代理 DNS 失败时的出口、私网反向解析、Gemini 下载失败时的路由、Fake-IP 过滤和真实 `url-test` 的启动请求。拨号图覆盖多层共享组、混合 provider 和 200 层旧组链，工作量和耗时另存到 `routekit-dialer-performance`。
 
 验证由云端 CI 执行（本轮不运行本地测试、构建或内核），命令如下：
 
@@ -875,7 +876,11 @@ bash tests/host-ci/check.sh concord
 
 成员检查禁用测速并关闭 DNS、TUN 和入站。分流检查使用回环 SOCKS、DNS 和 HTTP 服务，验证 UDP 拒绝、出口选择、DNS 优先级与规则刷新。Fake-IP 副本保留 `respect-rules` 和策略组标签，境外查询由回环 HTTP CONNECT 代理内的 DNS/TCP 应答器接收，不向公网转发。分开的 DNS 应答器记录查询名和记录类型，对选定场景检查没有误投其他上游，覆盖 Fake-IP 的 A、AAAA、SVCB 和 HTTPS 行为。Fake-IP 和测速分别使用独立内核副本，测速服务只接收回环请求。临时内核在 `finally` 中停止并等待回收，失败时上传合成配置和日志。
 
-[上游规则检查](./.github/workflows/upstream.yml) 每周一或手动触发。它检查 38 个 `.mrs` 的下载、体积、压缩帧和头部类型，并用同一上游提交的 31 份域名文本规则核对两端普通 HTTPS 连接的分流与 DNS 策略。代表域名的出口与预期不符时，检查会失败。`cn.list` 与 `geolocation-!cn.list` 相对审核快照新增的重叠域名会触发提醒。真实节点、客户端后处理、设备 DNS、TUN / VPN 和用户网络下的规则下载仍需实测。
+[上游规则检查](./.github/workflows/upstream.yml) 每周一运行，也支持手动触发。推送直连、代理、公网 IP 检测、国产 AI 国际版清单或补丁快照的改动时会自动运行。
+
+工作流检查 CDN 上 38 个 `.mrs` 文件的体积、压缩帧和头部类型，并记录各文件的 SHA-256。Mihomo v1.19.35 从本地加载这批文件，用两端的规则逐个核对代表域名的 HTTPS 分流。测试请求只走回环接口，所有出口均由拒绝连接的标记组代替。
+
+另用同一上游提交的 31 份域名文本规则核对两端的分流与 DNS 策略。代表域名的出口与预期不符时，检查会失败。`cn.list` 与 `geolocation-!cn.list` 相对审核快照新增的重叠域名会触发提醒。真实节点、客户端后处理、设备 DNS、TUN / VPN 和用户网络下的规则下载仍需实测。
 
 ---
 
