@@ -62,6 +62,67 @@ module.exports = [
     members: {legacy: ['日本01']}
   },
   {
+    label: 'ad-group-alias-preserves-both-exclusion-directions',
+    input: {
+      proxies: [node('日本01'), node('香港01', {'dialer-proxy': '排除旧组'})],
+      'proxy-groups': [
+        {name: '广告拦截', type: 'select', proxies: ['香港01']},
+        {name: '保留旧组', type: 'select', proxies: ['广告拦截', 'DIRECT'], 'exclude-filter': '^_'},
+        {name: '排除旧组', type: 'select', proxies: ['广告拦截', '日本01', 'DIRECT'], 'exclude-filter': '^广告.*$`^DIRECT$'}
+      ],
+      'sub-rules': {dedicated: ['MATCH,保留旧组']}
+    },
+    dialers: {香港01: '排除旧组'},
+    rawMembers: {保留旧组: ['__SKULL_DEP__广告拦截', 'DIRECT'], 排除旧组: ['__SKULL_DEP__广告拦截', '日本01', 'DIRECT']},
+    members: {保留旧组: ['__SKULL_DEP__广告拦截', 'DIRECT'], 排除旧组: ['日本01']}
+  },
+  {
+    label: 'ad-node-alias-preserves-automatic-filters',
+    input: {
+      proxies: [node('广告拦截'), node('日本01'), node('_临时')],
+      'proxy-providers': {p: {type: 'inline', payload: [node('日本02'), node('香港01')]}},
+      'proxy-groups': [
+        {name: '仅旧节点', type: 'select', 'include-all-proxies': true, filter: '^广告拦截$', 'empty-fallback': 'DIRECT'},
+        {name: '多条件', type: 'select', 'include-all': true, filter: '(?i)^广告.*$`^日本', 'exclude-filter': '^_'},
+        {name: '仅下划线', type: 'select', 'include-all-proxies': true, filter: '^_'},
+        {name: '显式成员', type: 'select', proxies: ['广告拦截'], filter: '^日本', 'exclude-filter': '^_'}
+      ],
+      'sub-rules': {dedicated: ['DOMAIN,a.example,仅旧节点', 'DOMAIN,b.example,多条件',
+        'DOMAIN,c.example,仅下划线', 'MATCH,显式成员']}
+    },
+    members: {
+      仅旧节点: ['__SKULL_NODE__广告拦截'], 多条件: ['__SKULL_NODE__广告拦截', '日本01', '日本02'],
+      仅下划线: ['_临时'], 显式成员: ['__SKULL_NODE__广告拦截']
+    }
+  },
+  {
+    label: 'ad-alias-preserves-mixed-provider-order',
+    input: {
+      proxies: [node('香港01'), node('Google')],
+      'proxy-providers': {p: {type: 'inline', payload: [node('日本02')]}},
+      'proxy-groups': [
+        {name: '广告拦截', type: 'select', proxies: ['香港01']},
+        {name: '混合来源', type: 'select', proxies: ['广告拦截', 'DIRECT', 'Google'], use: ['p'],
+          filter: '^广告拦截$`^日本`^Google$'}
+      ],
+      'sub-rules': {dedicated: ['MATCH,混合来源']}
+    },
+    rawMembers: {混合来源: ['__SKULL_DEP__广告拦截', 'DIRECT', '__SKULL_NODE__Google']},
+    members: {混合来源: ['__SKULL_DEP__广告拦截', '日本02', '__SKULL_NODE__Google', 'DIRECT']}
+  },
+  {
+    label: 'ad-node-alias-filter-preserves-dialer-edges',
+    input: {
+      proxies: [node('广告拦截', {'dialer-proxy': '按原名加入'}), node('日本01', {'dialer-proxy': '排除下划线'})],
+      'proxy-groups': [
+        {name: '按原名加入', type: 'select', 'include-all-proxies': true, filter: '^广告拦截$'},
+        {name: '排除下划线', type: 'select', proxies: ['广告拦截', '日本01'], 'exclude-filter': '^_'}
+      ]
+    },
+    dialers: {__SKULL_NODE__广告拦截: 'REJECT', 日本01: 'REJECT'},
+    members: {按原名加入: ['__SKULL_NODE__广告拦截'], 排除下划线: ['__SKULL_NODE__广告拦截', '日本01']}
+  },
+  {
     label: 'missing-ad-outbound',
     input: {
       proxies: [node('日本01', {'dialer-proxy': '广告拦截'})],

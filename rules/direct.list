@@ -10,9 +10,11 @@
 # 国内厂商的统计、广告、推送及应用后端。
 +.mmstat.com
 +.tanx.com
-+.gdtimg.com
-+.cnzz.com
-+.snssdk.com
+# 仅保留主域和曾用于内容接口的精确主机。广告子域可被 SKULL_Ads 拦截，其余由 CN 分流。
+gdtimg.com
+cnzz.com
+snssdk.com
+i.snssdk.com
 +.mijia.com
 +.mtdp.com
 +.2345.com

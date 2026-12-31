@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CI-only, synchronous checks. No engine, listener, subscription or DNS client is started.
+# CI-only checks. The Concord route preview runs with sockets and downloads disabled.
 set -euo pipefail
 case "${1:-}" in
   cvr)
@@ -11,8 +11,8 @@ case "${1:-}" in
   concord)
     repository=concord-net/concord
     revision=1a5fa60285bc2a864a5cd539c55a81f13b31eba0
-    package=concord-rules
-    crate=crates/rules
+    package=concord-tunnel
+    crate=crates/tunnel
     ;;
   *) printf 'usage: bash tests/host-ci/check.sh {cvr|concord}\n' >&2; exit 2 ;;
 esac
@@ -44,8 +44,12 @@ timeout --kill-after=15s 5m git -c credential.helper= -c http.extraHeader= \
 public_git -C "$work/upstream" checkout -q --detach FETCH_HEAD
 [[ "$(public_git -C "$work/upstream" rev-parse HEAD)" == "$revision" ]]
 # Add an example only to the disposable upstream checkout; no manifest/lockfile edits.
-mkdir -p "$work/upstream/$crate/examples"
-cp "$root/tests/host-ci/$1.rs" "$work/upstream/$crate/examples/routekit_host_ci.rs"
+example="$work/upstream/$crate/examples/routekit_host_ci"
+mkdir -p "$example"
+cp "$root/tests/host-ci/$1.rs" "$example/main.rs"
+if [[ "$1" == concord ]]; then
+  cp "$root/tests/host-ci/concord_switch.rs" "$example/concord_switch.rs"
+fi
 export CARGO_TARGET_DIR="$work/target" CARGO_NET_GIT_FETCH_WITH_CLI=true
 # --locked rejects any dependency drift, and pipefail propagates build/panic/timeouts.
 (

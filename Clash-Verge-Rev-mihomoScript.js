@@ -1,5 +1,5 @@
 // Clash Verge Rev 全局扩展脚本
-// Version: 2026.12.31-r2
+// Version: 2026.12.31-r3
 // 生成自 src/routekit.js.in；维护者请使用 scripts/sync-scripts.js。
 // 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；可切换广告拦截；按订阅地区聚合节点。
 // 用法：订阅 -> 全局扩展脚本（Script）
@@ -292,7 +292,8 @@ function main(config, profileName) {
   // 表达式无 g/y 标志，可复用；编译失败缓存为 null，仍表示未知而非不匹配。
   const compiledPatterns = new Map();
   const analyzedPatterns = new Map();
-  const patternMatches = (pattern, name, trusted = false) => {
+  const simpleAliasText = /^[\x20-\x7E\u4E00-\u9FFF]+$/;
+  const patternMatches = (pattern, name, trusted = false, renamed = false) => {
     if (!pattern) return false;
     if (typeof pattern !== "string" || typeof name !== "string") return null;
     let analysis = analyzedPatterns.get(pattern);
@@ -301,16 +302,19 @@ function main(config, profileName) {
         const flags = part.indexOf("(?i)") === 0 ? "i" : "";
         const body = flags ? part.slice(4) : part;
         const unescaped = body.replace(/\\[\\.^$|?*+()[\]{}\/-]/g, "");
-        const unsupported = /\\|\(\?(?!:)|\[\^|\-\[|\.|[\uD800-\uDFFF]/.test(unescaped) ||
-          (flags && /[^\x00-\x7F]/.test(body));
-        return {part, flags, body, unsupported, anchored: /[$^]/.test(body)};
+        const dialectSpecific = /\\|\(\?(?!:)|\[\^|\-\[|[\uD800-\uDFFF]/.test(unescaped);
+        const unsupported = dialectSpecific || unescaped.includes(".") || (flags && /[^\x00-\x7F]/.test(body));
+        // 只在比较已改名的成员时放宽点号及 (?i) 的限制。单行 ASCII 和汉字无代理对或特殊折叠。
+        const simpleAlias = !dialectSpecific && simpleAliasText.test(body);
+        return {part, flags, body, unsupported, simpleAlias, anchored: /[$^]/.test(body)};
       });
       analyzedPatterns.set(pattern, analysis);
     }
     let unknown = false;
-    for (const {part, flags, body, unsupported, anchored} of analysis) {
+    const simpleName = renamed && simpleAliasText.test(name);
+    for (const {part, flags, body, unsupported, simpleAlias, anchored} of analysis) {
       // 同一表达式在不同节点名、可信组和订阅组中可能得到不同的三值结果。
-      if (!trusted && (unsupported || (anchored && /[\r\n\u2028\u2029]/.test(name)) ||
+      if (!trusted && !(simpleName && simpleAlias) && (unsupported || (anchored && /[\r\n\u2028\u2029]/.test(name)) ||
           (flags && /[^\x00-\x7F]/.test(name)))) {
         unknown = true;
         continue;
@@ -330,9 +334,15 @@ function main(config, profileName) {
     return unknown ? null : false;
   };
 
+  // 拨号判环和空组检查用订阅原名及原表达式，避免把生成的别名保护条件当成未知正则。
+  const originalFilters = new Map();
   const memberStatus = (proxy, options, forGroup = false, explicit = false, trusted = false) => {
-    const include = explicit || !options.filter ? true : patternMatches(options.filter, proxy.name, trusted);
-    const exclude = patternMatches(options["exclude-filter"], proxy.name, trusted);
+    const saved = forGroup && originalFilters.get(options);
+    const original = saved && saved.names.get(proxy.name);
+    const filters = saved || options;
+    const name = original || proxy.name;
+    const include = explicit || !filters.filter ? true : patternMatches(filters.filter, name, trusted, !!original);
+    const exclude = patternMatches(filters["exclude-filter"], name, trusted, !!original);
     if ((proxy.type != null && typeof proxy.type !== "string") ||
         (options["exclude-type"] != null && typeof options["exclude-type"] !== "string")) return null;
     const rawType = (proxy.type || "").toLowerCase();
@@ -621,8 +631,8 @@ function main(config, profileName) {
   const customRuleProviders = {
     // 无有效缓存且下载失败时使用发布快照；有效缓存或下载会替换整个 payload。
     SKULL_CustomDirect: customDomainProvider("direct.list", [
-      "+.chatglm.cn", "+.cnbeta.com", "+.cnbetacdn.com", "+.mmstat.com", "+.tanx.com",
-      "+.gdtimg.com", "+.cnzz.com", "+.snssdk.com", "+.mijia.com", "+.mtdp.com", "+.2345.com",
+      "+.chatglm.cn", "+.cnbeta.com", "+.cnbetacdn.com", "+.mmstat.com", "+.tanx.com", "gdtimg.com",
+      "cnzz.com", "snssdk.com", "i.snssdk.com", "+.mijia.com", "+.mtdp.com", "+.2345.com",
       "+.getui.com", "+.igexin.com", "+.antdigital.com", "ntp.aliyun.com", "ntp.tencent.com",
       "+.ntp.org.cn", "cn.alibabacloud.com", "account-cn.alibabacloud.com", "+.cnpmjs.org",
       "+.hpstore-china.com", "cn.eset.com", "cn.sc.com", "support-cn.samsung.com",
@@ -848,7 +858,7 @@ function main(config, profileName) {
       "+.cn", "+.xn--fiqs8s", "+.xn--fiqz9s", "www.baidu.com", "www.taobao.com", "www.bilibili.com",
       "www.dingtalk.com", "weixin.qq.com", "wx.qq.com", "www.qq.com", "dns.alidns.com", "doh.pub",
       "ntp.aliyun.com", "ntp.tencent.com", "www.jd.com", "www.tmall.com", "www.alipay.com", "www.zhihu.com",
-      "www.douyin.com", "www.163.com", "www.weibo.com"
+      "www.douyin.com", "www.163.com", "www.weibo.com", "+.gdtimg.com", "+.cnzz.com", "+.snssdk.com"
     ]),
     SKULL_Foreign: domainProvider("geolocation-!cn.mrs"),
 
@@ -991,7 +1001,9 @@ function main(config, profileName) {
     }
     return (normalized.startsWith("/") ? "/" : "") + components.join("/");
   };
-  const inheritedPaths = Object.values(inheritedRuleProviders).map((provider) => provider && provider.path);
+  // 两类 provider 的显式路径共用内核配置目录，规则下载不能覆盖订阅节点文件。
+  const inheritedPaths = [...Object.values(inheritedRuleProviders), ...Object.values(providers || {})]
+    .map((provider) => provider && provider.path);
   const occupiedRulePaths = new Set(inheritedPaths.filter((path) => typeof path === "string" && path).map(pathKey));
   const ruleAliases = new Map();
   const ruleName = (name) => ruleAliases.get(name) || name;
@@ -1126,14 +1138,47 @@ function main(config, profileName) {
     const aliases = new Set();
     const retained = [];
 
-    // 内核按最终成员名应用 exclude-filter。保留原引用，并为确定被排除的改名成员追加精确匹配。
-    const preserveExclusion = (frame, original, alias) => {
-      const pattern = frame.copy["exclude-filter"];
-      if (patternMatches(pattern, original) !== true || patternMatches(pattern, alias) === true) return;
-      if (!frame.excludedAliases) frame.excludedAliases = new Set();
-      // 反引号是 Mihomo 和 Concord 的多表达式分隔符。
-      const literal = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/`/g, "\\x60");
-      frame.excludedAliases.add("^" + literal + "$");
+    // 反引号分隔的各段还决定 provider 成员排序，因此在原段内修复匹配，保留显式引用。
+    const preserveFilter = (group, key, names) => {
+      const pattern = group[key];
+      if (!pattern || typeof pattern !== "string") return;
+      let uncertain = false;
+      group[key] = pattern.split("`").map((part) => {
+        const missing = [];
+        const unwanted = [];
+        for (const [alias, original] of names) {
+          const before = patternMatches(part, original, false, true);
+          if (before === null) {
+            uncertain = true;
+            continue;
+          }
+          if (before === patternMatches(part, alias, false, true)) continue;
+          const literal = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/`/g, "\\x60");
+          if (before) missing.push(literal);
+          else unwanted.push(literal);
+        }
+        // 从名称开头排除精确别名，再允许原表达式在任意位置匹配，防止从第二个字符重新命中。
+        if (unwanted.length) part = "^(?!(?:" + unwanted.join("|") + ")$)[\\s\\S]*?(?:" + part + ")";
+        if (missing.length) part = "^(?:" + missing.join("|") + ")$|(?:" + part + ")";
+        return part;
+      }).join("`");
+      if (uncertain) report("旧组筛选", `策略组「${group.name}」的 ${key} 含无法确认的正则，相关条件保留给内核匹配`);
+    };
+    const preserveFilters = (frame) => {
+      const {copy} = frame;
+      const automatic = nodeAliases.size && (copy["include-all"] || copy["include-all-proxies"]);
+      if (!frame.originalNames && !automatic) return;
+      // Mihomo 合并显式成员与 provider 时还会按多段 filter 对整个列表排序。
+      const mixedOrder = typeof copy.filter === "string" && copy.filter.includes("`") &&
+        (copy["include-all"] || copy["include-all-providers"] || asArray(copy.use).length);
+      if (!copy["exclude-filter"] && !mixedOrder && !(automatic && copy.filter)) return;
+      const names = frame.originalNames || new Map();
+      if (automatic) {
+        for (const [original, alias] of nodeAliases) names.set(alias, original);
+      }
+      originalFilters.set(copy, {names, filter: copy.filter, "exclude-filter": copy["exclude-filter"]});
+      if (automatic || mixedOrder) preserveFilter(copy, "filter", names);
+      preserveFilter(copy, "exclude-filter", names);
     };
 
     // 按深度优先顺序展开旧组，先登记别名；不用 JS 调用栈承载订阅深度。
@@ -1206,7 +1251,8 @@ function main(config, profileName) {
           const target = resolveOne(original, pending);
           refs[index] = target;
           if (target !== original && (aliases.has(target) || nodes.has(target))) {
-            preserveExclusion(frame, original, target);
+            if (!frame.originalNames) frame.originalNames = new Map();
+            frame.originalNames.set(target, original);
           }
           continue;
         }
@@ -1216,10 +1262,7 @@ function main(config, profileName) {
           continue;
         }
         frame.finished = true;
-        if (copy["exclude-filter"] && (copy["include-all"] || copy["include-all-proxies"])) {
-          for (const [original, alias] of nodeAliases) preserveExclusion(frame, original, alias);
-        }
-        if (frame.excludedAliases) copy["exclude-filter"] += "`" + [...frame.excludedAliases].join("`");
+        preserveFilters(frame);
         const alias = copy.name;
         // 未声明时内核会用 COMPATIBLE（直连）；过滤或更新造成空组也必须拒绝。
         const fallback = copy["empty-fallback"];

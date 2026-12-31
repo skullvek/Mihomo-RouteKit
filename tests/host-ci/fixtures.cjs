@@ -95,6 +95,10 @@ function contracts(config, input) {
 }
 function prepare() {
   const base = fixture('direct-proxies');
+  if (host === 'concord') {
+    // After PASS the Google selector must be usable on both transports.
+    for (const proxy of base.proxies) proxy.udp = true;
+  }
   const inherited = clone(base);
   inherited.dns = {'fake-ip-filter-mode': 'blacklist', 'fake-ip-filter': ['+.kept.example'],
     'direct-nameserver': ['system'], fallback: ['system']};
@@ -171,6 +175,7 @@ function routing(bundle) {
     ['ai-overlap.example', ['OpenAI', 'CustomDirect', 'Ads', 'China'], 'ChatGPT'],
     ['direct-overlap.example', ['CustomDirect', 'CustomProxy', 'Ads', 'China'], 'DIRECT'],
     ['proxy-overlap.example', ['CustomProxy', 'Ads', 'China'], '国外流量'],
+    // concord_switch.rs drives both ad overlaps via the live selection and tunnel APIs.
     ['ad-service.example', ['Ads', 'Google', 'Foreign'], '广告拦截'],
     ['ad-local.example', ['Ads', 'AppleCN', 'Apple'], '广告拦截'],
     ['foreign-overlap.example', ['Foreign', 'China'], '国外流量'],
@@ -188,8 +193,6 @@ function routing(bundle) {
     add(host, 'Gemini / NotebookLM');
     add('child.' + host, 'REJECT', {skip: 'Gemini / NotebookLM', network: 'udp'});
   }
-  add('ad-service.example', 'Google', {pass: '广告拦截'});
-  add('ad-local.example', 'DIRECT', {pass: '广告拦截', network: 'udp'});
   add('today.ai', '国外流量');
   add('child.today.ai', 'REJECT', {skip: '国外流量', network: 'udp'});
   add('api.ipify.org', 'REJECT', {skip: '全球手动', network: 'udp'});

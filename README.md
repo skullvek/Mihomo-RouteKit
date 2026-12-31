@@ -55,12 +55,12 @@
 
 | 客户端 | 平台 | 脚本版本 | 脚本 |
 | --- | --- | --- | --- |
-| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.31-r2` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
-| **FlClash** | Android / Windows / macOS / Linux | `2026.12.31-r2` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
+| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.31-r3` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
+| **FlClash** | Android / Windows / macOS / Linux | `2026.12.31-r3` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
 
-> 两份脚本顶部版本标识当前统一为 `2026.12.31-r2`，并非每次补丁提交都修改版本标识。
+> 两份脚本顶部版本标识当前统一为 `2026.12.31-r3`，并非每次补丁提交都修改版本标识。
 
-> **从旧版升级**时，客户端可能恢复已保存的选择。要让国际服务走代理，请在规则模式下检查 `Microsoft`、`Apple` 和 `游戏平台`，将仍选为 `DIRECT` 的组切到 `全球手动`。已收录的中国区服务和国内游戏下载仍优先直连。FlClash 用户请同时刷新 `SKULL_CustomDirect` 和 `SKULL_CustomProxy` 两个规则集。
+> **从旧版升级**时，客户端可能恢复已保存的选择。要让国际服务走代理，请在规则模式下检查 `Microsoft`、`Apple` 和 `游戏平台`，将仍选为 `DIRECT` 的组切到 `全球手动`。已收录的中国区服务和国内游戏下载仍优先直连。两端请手动刷新 `SKULL_CustomDirect` 和 `SKULL_Ads`，避免旧缓存继续放行广告子域。FlClash 用户请同时刷新 `SKULL_CustomProxy`。
 >
 > 脚本需要内核支持 `include-all`、`exclude-type`、Rule Providers、`.mrs` 等特性。[Clash Verge Rev v2.6.0](https://github.com/clash-verge-rev/clash-verge-rev/releases/tag/v2.6.0) 使用 Mihomo v1.19.35。[FlClash v0.9.6](https://github.com/concord-net/FlClash/releases/tag/v0.9.6) 已切换到 [Concord](https://github.com/concord-net/concord/tree/1a5fa60285bc2a864a5cd539c55a81f13b31eba0)。请按客户端选脚本，Mihomo 测试结果不能直接用于判断 Concord 的兼容性。
 
@@ -296,6 +296,8 @@ AI 组选项仅包含：
 `SKULL_Ads` 使用 MetaCubeX 的 [category-ads-all.mrs](https://github.com/MetaCubeX/meta-rules-dat/blob/meta/geo/geosite/category-ads-all.mrs)，每 24 小时检查更新。更新失败时使用有效缓存。首次下载失败且没有缓存时，连接继续按后续规则分流，可在网络恢复后手动刷新 `SKULL_Ads`。
 
 拦截发生在连接阶段，DNS 仍按原有域名策略解析。此功能适用于内核能识别域名的独立广告请求。广告和正文共用同一主机时，域名规则无法区分两者，网页也可能保留广告空位。
+
+`gdtimg.com`、`cnzz.com`、`snssdk.com` 和曾用于内容接口的 `i.snssdk.com` 仅按精确主机名优先直连。`qzs.gdtimg.com`、`w.cnzz.com`、`pangolin.snssdk.com` 等子域命中广告清单时由开关处理。选择 `PASS` 后，命中国内分类的请求直连。WeTV 的 `+.wetvinfo.com` 代理补丁覆盖 `htrace.wetvinfo.com`，该主机优先走 `国外流量`。
 
 广告开关只作用于主分流规则。订阅中引用的同名节点或旧组会使用独立别名。若订阅缺少对应出站，脚本将该引用改为 `REJECT` 并告警。Fake-IP 排除项中指向项目广告集的引用会被忽略，订阅自带的同名规则集仍可供其原有排除项使用。
 
@@ -659,7 +661,7 @@ FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 D
 
 `listeners.rule` 和 `SUB-RULE` 引用子规则名称。有效规则保留原条件、参数和顺序，出站名称随依赖更新。目标缺失或形成自环、互环时，仅把相应引用改成同条件的 `REJECT`。主分流的优先级和代理保护规则不自动覆盖这些专用链。
 
-若旧组名称与脚本主组重名，会使用 `__SKULL_DEP__...` 形式生成隐藏别名，避免覆盖脚本主策略组。如果旧组的 `exclude-filter` 明确排除了某个成员，脚本会在成员改名后追加针对其别名的精确排除条件。
+与脚本主组重名的旧组和静态节点分别使用 `__SKULL_DEP__...` 和 `__SKULL_NODE__...` 别名。旧组按原名保留自动加入节点的 `filter` 匹配结果，以及显式成员和自动成员的 `exclude-filter` 匹配结果。Mihomo 合并显式成员与 provider 时，脚本逐段修正多段 `filter`，保留原来的排序优先级。遇到无法确认的正则语法时会记录告警，并保留对应表达式交给内核匹配。
 
 遇到名称冲突、循环依赖或缺失引用时，脚本会修复相应字段并记录告警。
 
@@ -671,7 +673,7 @@ FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 D
 - 显式 `proxies` 只应用组的 `exclude-filter` / AdapterType `exclude-type`，组 `filter` 不影响它们；自动成员再应用 `filter`。已被排除的成员不会触发误切，`default-selected` 只表示偏好，不是执行边
 - 对无法确认的自定义 regexp2 排除式，不据此认定节点在组内，不破坏合法 dialer；可确定的节点/组/provider 循环仍按 REJECT 降级
 - 规范化旧组 `use` 和 `proxies`。没有有效成员来源的旧组回落 `REJECT`。旧组未指定有效空组出口时默认 `REJECT`，避免过滤后隐式直连。明确生效的静态空组出口也参与拨号判环。`empty-fallback` 跟随重命名的静态节点，指向组或不存在的出站时改为 `REJECT`。
-- 订阅规则集与项目同名时，保留订阅定义及其引用，项目规则集使用 `__SKULL_RULE__...` 别名并同步更新路由与 DNS。项目缓存路径冲突时改用独立文件。
+- 订阅规则集与项目同名时，保留订阅定义及其引用，项目规则集使用 `__SKULL_RULE__...` 别名并同步更新路由与 DNS。项目规则缓存遇到订阅 `rule-providers` 或 `proxy-providers` 已指定的相同路径时改用独立文件。
 - provider 显式关闭 `health-check`：遵循原设置，不改写
 
 > [!NOTE]
@@ -874,7 +876,7 @@ JavaScript 排序只能直接处理 `config.proxies` 中已经展开的节点。
 - Rule Provider / 策略组 / DNS 引用完整性、下载 URL 结构与本仓库文件映射、规则文件格式及冲突；国际服务域名覆盖、共享父域与国内版的排除边界
 - AI 与国外流量的代理约束、普通服务的可选出口、各组默认选择和两端一致性；国产 AI 国际版独立选组及国内版排除，公网 IP 检测和国产 AI 国际版的精确域名、内置条目与 DNS 出口
 - Node 与 QuickJS 的合成输出和 DNS 顺序对照。另用固定的 CVR 脚本环境和 Concord 源码检查兼容性，避免把 Mihomo 的结果当作新版 FlClash 的实测。
-- 广告拦截检查 TCP 和 UDP 新连接在 `REJECT`、`PASS` 之间切换后的实际路由，覆盖规则下载失败、已有缓存、在线刷新、服务重叠和补丁优先级。
+- 广告拦截检查 TCP 和 UDP 新连接在 `REJECT`、`PASS` 之间切换后的实际路由、服务重叠和补丁优先级。Mihomo 回环测试覆盖首次下载失败、已有 MRS 缓存、刷新返回 404、文件损坏及恢复下载。Concord 使用真实选择器和路由预览核对切换前后的规则与完整出站链，终端节点为合成数据。
 - Mihomo v1.19.33 和 v1.19.35 分别校验 Linux amd64 下载包 SHA-256 和内核版本。保留规则、DNS 及 tunnel 依赖进行合成配置 `-t`，同时检查退出码和 `test is successful` 日志。
 - 性能门禁：以固定优化前提交为基线，用 [`compat-delta.js`](./tests/compat-delta.js) 明列有意变化，严格对比完整配置和有序诊断（新 VM / 复用 VM）；1000 节点静态、inline 和带拨号配置的负载有动态 `RegExp` 构造次数上限。另以 500 节点纯拨号链检查遍历次数上限，并覆盖通向节点环和组环的链路；同 runner 预热后交替测量 9 次中位数，上传 `routekit-performance` 数据，不把网络延迟或带宽算作提速
 - 隔离运行态 `/proxies` 校验排除成员、类型/Unicode、provider 改名过滤/类型排除、HTTP fallback 更新后的日本/美国成员与畸形 `use`；另行断言脚本输出 dialer，避免仅检查成员遗漏误切
@@ -904,7 +906,7 @@ bash tests/host-ci/check.sh concord
 
 工作流检查 CDN 上 39 个 `.mrs` 文件的体积、压缩帧和头部类型，并记录各文件的 SHA-256。Mihomo v1.19.35 从本地加载这批文件，用两端的规则逐个核对代表域名的 HTTPS 分流。测试请求只走回环接口，所有出口均由拒绝连接的标记组代替。
 
-另用同一上游提交的 32 份域名文本规则核对两端的分流与 DNS 策略。代表域名的出口与预期不符时，检查会失败。`cn.list` 与 `geolocation-!cn.list` 相对审核快照新增的重叠域名会触发提醒。真实节点、客户端后处理、设备 DNS、TUN / VPN 和用户网络下的规则下载仍需实测。
+另用同一上游提交的 32 份域名文本规则核对两端的分流与 DNS 策略。代表域名的出口与预期不符时，检查会失败。`cn.list` 与 `geolocation-!cn.list` 相对审核快照新增的重叠域名会触发提醒。工作流摘要也列出直连、代理补丁与广告清单的重叠，区分精确主机和域名后缀，新增交集时提醒维护者复核。真实节点、客户端后处理、设备 DNS、TUN / VPN 和用户网络下的规则下载仍需实测。
 
 ---
 

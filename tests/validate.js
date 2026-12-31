@@ -222,7 +222,7 @@ for (const file of SCRIPTS) {
       '+.cn', '+.xn--fiqs8s', '+.xn--fiqz9s', 'www.baidu.com', 'www.taobao.com', 'www.bilibili.com',
       'www.dingtalk.com', 'weixin.qq.com', 'wx.qq.com', 'www.qq.com', 'dns.alidns.com', 'doh.pub',
       'ntp.aliyun.com', 'ntp.tencent.com', 'www.jd.com', 'www.tmall.com', 'www.alipay.com', 'www.zhihu.com',
-      'www.douyin.com', 'www.163.com', 'www.weibo.com'
+      'www.douyin.com', 'www.163.com', 'www.weibo.com', '+.gdtimg.com', '+.cnzz.com', '+.snssdk.com'
     ]);
     assert.deepEqual(providers.SKULL_LanIP.payload, [
       '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8',
@@ -434,6 +434,32 @@ for (const file of SCRIPTS) {
     assert.ok(filter.includes('+.keep.example'));
     assert.ok(diagnostics.some(message => message.includes('Fake-IP 规则集缺失')));
     assert.ok(c.rules.includes('RULE-SET,SKULL_Ads,广告拦截'));
+  });
+  test(`${file}: only exact domestic exceptions precede the ad list, including offline`, () => {
+    const providers = execute(file, fixture('direct-proxies'))['rule-providers'];
+    for (const direct of [readRuleList('direct.list'), providers.SKULL_CustomDirect.payload]) {
+      for (const host of ['gdtimg.com', 'cnzz.com', 'snssdk.com', 'i.snssdk.com']) assert.ok(direct.includes(host), host);
+      for (const host of ['qzs.gdtimg.com', 'w.cnzz.com', 'z.gds.cnzz.com', 'pangolin.snssdk.com', 'sub.i.snssdk.com']) {
+        assert.ok(!direct.some(pattern => matchesDomain(host, pattern)), 'ad exception too broad: ' + host);
+        assert.ok(providers.SKULL_China.payload.some(pattern => matchesDomain(host, pattern)), 'domestic fallback: ' + host);
+      }
+    }
+  });
+  test(`${file}: rule caches avoid both subscription rule and proxy provider paths`, () => {
+    const input = fixture('direct-proxies');
+    const path = 'RULESET\\skull\\tmp\\..\\category-ads-all.mrs';
+    input['proxy-providers'] = {
+      file: {type: 'file', path},
+      remote: {type: 'http', url: 'https://nodes.example/list', path: 'ruleset/skull/_category-ads-all.mrs'}
+    };
+    input['rule-providers'] = {
+      inherited: {type: 'file', behavior: 'domain', format: 'mrs', path: './ruleset/skull/__category-ads-all.mrs'}
+    };
+    const out = execute(file, input);
+    assert.equal(out['rule-providers'].SKULL_Ads.path, './ruleset/skull/___category-ads-all.mrs');
+    assert.equal(out['proxy-providers'].file.path, path);
+    assert.equal(out['proxy-providers'].remote.path, input['proxy-providers'].remote.path);
+    assert.deepEqual(out['rule-providers'].inherited, input['rule-providers'].inherited);
   });
   test(`${file}: ad provider and cache collisions preserve the subscription and its references`, () => {
     const input = fixture('direct-proxies');

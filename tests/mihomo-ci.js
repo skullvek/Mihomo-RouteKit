@@ -214,12 +214,19 @@ async function main() {
   }
   let remoteNodes = [node('香港备用')];
   let rulesAvailable = false;
+  const cachedAds = {body: null, requests: 0};
   const updates = new Map([
     ['/SKULL_CustomDirect', '+.wise.com\nnext.example\n'],
     ['/SKULL_CustomProxy', 'new-proxy.example\n'],
     ['/SKULL_Ads', 'ad-google.example\nad-cn.example\nad-foreign.example\nnext.example\nnew-proxy.example\n']
   ]);
   const server = http.createServer((req, res) => {
+    if (req.url === '/cached-ads.mrs') {
+      cachedAds.requests++;
+      res.writeHead(cachedAds.body ? 200 : 404, {'Content-Type': 'application/octet-stream'});
+      res.end(cachedAds.body);
+      return;
+    }
     if (req.url.startsWith('/SKULL_')) {
       const content = rulesAvailable && updates.get(req.url);
       res.writeHead(content ? 200 : 404, {'Content-Type': 'text/plain'});
@@ -271,7 +278,8 @@ async function main() {
       console.log(`${script}: Fake-IP stays enabled and honors local, inherited and provider exclusions`);
       const offline = path.join(artifacts, index + '-offline');
       fs.mkdirSync(offline);
-      await offlineFallbackRuntime(script, offline, origin, tools);
+      await offlineFallbackRuntime(script, offline, origin, cachedAds, tools);
+      console.log(`${script}: cached ads survived 404 and truncated MRS, then refreshed for TCP and UDP`);
       console.log(`${script}: offline SKULL_LanIP CIDR and SKULL_China .cn fallbacks passed`);
       const health = path.join(artifacts, index + '-health');
       fs.mkdirSync(health);

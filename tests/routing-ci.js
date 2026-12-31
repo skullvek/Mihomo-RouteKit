@@ -6,7 +6,7 @@ const path = require('node:path');
 const net = require('node:net');
 const dgram = require('node:dgram');
 const {Resolver} = require('node:dns').promises;
-const {spawn} = require('node:child_process');
+const {execFileSync, spawn} = require('node:child_process');
 const {once} = require('node:events');
 const {SCRIPTS, FLCLASH_TRACE, execute} = require('./helpers');
 const {node} = require('./repair-cases');
@@ -609,8 +609,17 @@ async function fakeIpRuntime(script, directory, origin, tools) {
   }
 }
 
-async function offlineFallbackRuntime(script, directory, origin, tools) {
-  const {binary, fullConfig, eventually, stop} = tools;
+function adRuleset(binary, directory, host) {
+  const source = path.join(directory, host + '.list');
+  const target = path.join(directory, host + '.mrs');
+  fs.writeFileSync(source, host + '\n');
+  execFileSync(binary, ['convert-ruleset', 'domain', 'text', source, target],
+    {cwd: directory, timeout: 10000, killSignal: 'SIGKILL'});
+  return fs.readFileSync(target);
+}
+
+async function offlineFallbackRuntime(script, directory, origin, cachedAds, tools) {
+  const {binary, fullConfig, request, eventually, stop} = tools;
   const output = execute(script, {proxies: [node('NoUDP', {server: '127.0.0.1', port: 1, udp: false})]});
   const out = fullConfig(output, directory, origin);
   out.mode = 'rule';
@@ -622,8 +631,12 @@ async function offlineFallbackRuntime(script, directory, origin, tools) {
   }
   // A still-valid cache from the older list includes all Qianwen regions as direct.
   fs.writeFileSync(out['rule-providers'].SKULL_CustomDirect.path, 'cached.example\n+.qianwenaiapi.com\n');
-  out['rule-providers'].SKULL_Ads.format = 'text';
-  fs.writeFileSync(out['rule-providers'].SKULL_Ads.path, 'cached-ad.example\n');
+  const ads = out['rule-providers'].SKULL_Ads;
+  ads.url = origin + '/cached-ads.mrs';
+  cachedAds.body = null;
+  const cached = adRuleset(binary, directory, 'cached-ad.example');
+  const replacement = adRuleset(binary, directory, 'replacement-ad.example');
+  fs.writeFileSync(ads.path, cached);
   const sockets = [];
   let child;
   let closed;
@@ -633,7 +646,8 @@ async function offlineFallbackRuntime(script, directory, origin, tools) {
     const dstPort = sink.address().port;
     const [domestic, foreign] = await Promise.all([2, 3].map(n => dnsResponder(n, sockets)));
     const second = await bindUDP(sockets);
-    const [inbound, dnsPort] = await corePorts(2);
+    const [inbound, dnsPort, controller] = await corePorts(3);
+    out['external-controller'] = '127.0.0.1:' + controller;
     out['mixed-port'] = inbound;
     if (script === SCRIPTS[0]) {
       out.dns['nameserver-policy'] = Object.fromEntries(Object.entries(out.dns['nameserver-policy'])
@@ -672,6 +686,9 @@ async function offlineFallbackRuntime(script, directory, origin, tools) {
       ['offline-fallback.xn--fiqs8s', '127.0.0.2'],
       ['offline-fallback.xn--fiqz9s', '127.0.0.2'],
       ['www.baidu.com', '127.0.0.2'],
+      ['qzs.gdtimg.com', '127.0.0.2'],
+      ['w.cnzz.com', '127.0.0.2'],
+      ['pangolin.snssdk.com', '127.0.0.2'],
       ['cached.example', '127.0.0.2'],
       ['cn-beijing.maas.qianwenaiapi.com', '127.0.0.2'],
       ['us-east-1.maas.qianwenaiapi.com', '127.0.0.3'],
@@ -700,9 +717,33 @@ async function offlineFallbackRuntime(script, directory, origin, tools) {
       assert.match(log.split('\n').filter(line => line.includes('local.today.ai:' + dstPort)).join('\n'),
         /RuleSet\(SKULL_LanIP\) using DIRECT/);
     }));
-    await sendSocksUDP(sockets, inbound, 'cached-ad.example', dstPort, () => eventually('cached ads', child, () => log, () => {
-      assert.match(log, /cached-ad\.example:\d+ .*RuleSet\(SKULL_Ads\) using 广告拦截\[REJECT\]/);
-    }));
+    const checkBlocked = async host => {
+      const start = log.length;
+      const check = network => eventually(network + ' ' + host, child, () => log, () => {
+        const lines = log.slice(start).split('\n').filter(line =>
+          line.includes('[' + network + ']') && line.includes('--> ' + host + ':' + dstPort + ' '));
+        assert.match(lines.join('\n'), /RuleSet\(SKULL_Ads\) using 广告拦截\[REJECT\]/);
+      });
+      await sendSocksUDP(sockets, inbound, host, dstPort, () => check('UDP'));
+      await sendHttpConnect(inbound, host, dstPort, () => check('TCP'));
+    };
+    const providers = 'http://' + out['external-controller'] + '/providers/rules';
+    const refresh = providers + '/SKULL_Ads';
+    await checkBlocked('cached-ad.example');
+    // Both errors surface as 503 on the controller. Verify each PUT reached our origin.
+    for (const [label, body] of [['HTTP 404', null], ['truncated MRS', replacement.subarray(0, 4)]]) {
+      const before = cachedAds.requests;
+      cachedAds.body = body;
+      await assert.rejects(request(refresh, {method: 'PUT'}), /HTTP 503/, label);
+      assert.ok(cachedAds.requests > before, label + ': no download attempt');
+      assert.deepEqual(fs.readFileSync(ads.path), cached, label + ': cache changed');
+      await checkBlocked('cached-ad.example');
+    }
+    cachedAds.body = replacement;
+    await request(refresh, {method: 'PUT'});
+    assert.deepEqual(fs.readFileSync(ads.path), replacement);
+    assert.equal((await request(providers)).providers.SKULL_Ads.ruleCount, 1, 'replacement merged with old rules');
+    await checkBlocked('replacement-ad.example');
     const overseas = 'us-east-1.maas.qianwenaiapi.com';
     await sendSocksUDP(sockets, inbound, overseas, dstPort, () => eventually('cached direct precedence', child, () => log, () => {
       assert.match(log.split('\n').filter(line => line.includes(overseas + ':' + dstPort)).join('\n'),

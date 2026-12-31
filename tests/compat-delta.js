@@ -54,7 +54,7 @@ const CHINA_FALLBACK = [
   '+.cn', '+.xn--fiqs8s', '+.xn--fiqz9s', 'www.baidu.com', 'www.taobao.com', 'www.bilibili.com',
   'www.dingtalk.com', 'weixin.qq.com', 'wx.qq.com', 'www.qq.com', 'dns.alidns.com', 'doh.pub',
   'ntp.aliyun.com', 'ntp.tencent.com', 'www.jd.com', 'www.tmall.com', 'www.alipay.com', 'www.zhihu.com',
-  'www.douyin.com', 'www.163.com', 'www.weibo.com'
+  'www.douyin.com', 'www.163.com', 'www.weibo.com', '+.gdtimg.com', '+.cnzz.com', '+.snssdk.com'
 ];
 const LAN_IP_FALLBACK = [
   '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8',

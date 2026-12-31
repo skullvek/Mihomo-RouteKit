@@ -79,6 +79,18 @@ def check(item, directory):
 # Text classification drift is a review signal; it does not prove installed MRS membership.
 REVIEWED = '661ebff55677c4bb771bd7fa71ebd225c1e7e711'
 
+# Reviewed against meta-rules-dat@59a27ca9d640. Keep both patterns so broadening
+# an exact patch to a suffix is visible even if the representative host is unchanged.
+REVIEWED_AD_OVERLAPS = {
+    'SKULL_CustomDirect': {
+        ('gdtimg.com', '+.gdtimg.com'),
+        ('i.snssdk.com', '+.i.snssdk.com'),
+    },
+    'SKULL_CustomProxy': {
+        ('+.wetvinfo.com', '+.htrace.wetvinfo.com'),
+    },
+}
+
 
 def fetch_text(url, limit):
     for attempt in range(3):
@@ -109,15 +121,18 @@ def parse_domains(name, lines):
     return exact, suffix
 
 
-def matches(host, rules):
+def matching_patterns(host, rules):
     exact, suffix = rules
     if host in exact:
-        return True
+        yield host
     while host:
         if host in suffix:
-            return True
+            yield '+.' + host
         host = host.partition('.')[2]
-    return False
+
+
+def matches(host, rules):
+    return any(matching_patterns(host, rules))
 
 
 def load_geosites(revision, manifest):
@@ -137,16 +152,34 @@ def overlap(domains):
     return {host for host in candidates if matches(host, cn) and matches(host, foreign)}
 
 
-def report_overlap(current, domains, manifest):
+def ad_overlaps(patch, ads):
+    # The more specific host witnesses each intersection, whichever side owns it.
+    candidates = patch[0] | patch[1] | ads[0] | ads[1]
+    return {(entry, ad) for host in candidates
+            for entry in matching_patterns(host, patch)
+            for ad in matching_patterns(host, ads)}
+
+
+def report_overlap(current, domains, manifest, local):
     after = overlap(domains)
     pair = {name: manifest[name] for name in ('SKULL_China', 'SKULL_Foreign')}
     before = after if current == REVIEWED else overlap(load_geosites(REVIEWED, pair))
     changes = [f'CN / Foreign text overlap at `{current}`: {len(after)} representative names vs {len(before)} at `{REVIEWED}`.']
     for label, names in [('Added', after - before), ('Removed', before - after)]:
         changes.append(f'{label} ({len(names)}): ' + ', '.join(f'`{host}`' for host in sorted(names)[:100]))
-    print('\n'.join(changes))
     if after - before:
         print('::warning::New CN/Foreign overlaps. Review higher-priority rules before changing any classification.')
+    changes.append(f'Patch / SKULL_Ads text overlaps at `{current}` (patch ↔ ad pattern)')
+    for name, reviewed in REVIEWED_AD_OVERLAPS.items():
+        active = ad_overlaps(parse_domains(name, local[name]), domains['SKULL_Ads'])
+        added = active - reviewed
+        if added:
+            print(f'::warning::{len(added)} new {name} / SKULL_Ads overlaps. Review the exceptions in the job summary.')
+        for label, pairs in [('New', added), ('Reviewed', active & reviewed), ('Removed', reviewed - active)]:
+            if pairs:
+                entries = ', '.join(f'`{entry}` ↔ `{ad}`' for entry, ad in sorted(pairs)[:100])
+                changes.append(f'{name} {label} ({len(pairs)}): {entries}')
+    print('\n'.join(changes))
     if os.getenv('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
             summary.write('\n\n'.join(changes) + '\n')
@@ -185,7 +218,9 @@ CASES = [
     ('Gemini / NotebookLM', 'Gemini / NotebookLM', ['gemini.google.com']),
     ('Google', '国外流量', ['www.google.com', 'scholar.google.cn']),
     ('广告拦截', '国外流量', ['doubleclick.net', 'pagead2.googlesyndication.com']),
-    ('DIRECT', 'DIRECT', ['gdtimg.com']),  # CustomDirect takes priority over the ads list.
+    ('广告拦截', 'DIRECT', ['pangolin.snssdk.com', 'w.cnzz.com', 'qzs.gdtimg.com']),
+    ('DIRECT', 'DIRECT', ['gdtimg.com', 'i.snssdk.com']),
+    ('国外流量', '国外流量', ['htrace.wetvinfo.com']),
     ('YouTube', '国外流量', ['www.youtube.com']),
     ('GitHub', '国外流量', ['github.com']),
     ('Apple', '国外流量', ['appleid.apple.com']),
@@ -283,7 +318,7 @@ def main():
     if not re.fullmatch('[0-9a-f]{40}', current):
         raise ValueError('unexpected upstream revision')
     domains = load_geosites(current, manifest)
-    report_overlap(current, domains, manifest)
+    report_overlap(current, domains, manifest, desktop['local'])
     for client in clients:
         failures.extend(check_routes(client, domains))
     if failures:

@@ -1,5 +1,6 @@
-//! Copied into the pinned concord-rules crate as an example by check.sh.
-//! Public config/rules/common APIs only: no engine, downloader, socket or resolver.
+//! Copied into the pinned concord-tunnel crate as an example by check.sh.
+mod concord_switch;
+
 use concord_common::{Address, FlowMeta, InboundInfo, InboundKind, Network, ProcessInfo, RouteState};
 use concord_config::{LoadOptions, Profile, load, parse_raw};
 use concord_config::dns::{EnhancedMode, FakeIpFilterMode, PolicyKey, Upstream, UpstreamScheme};
@@ -167,18 +168,17 @@ fn drive(program: &RouteProgram, geo: &GeoStore, probe: &Value) -> (usize, Strin
             Step::NeedScript { name, .. } => panic!("unexpected script request {name}"),
             Step::Done => panic!("no target for {probe}"),
             Step::Candidate { target, rule } => {
-                let skip = probe.get("skip").or_else(|| probe.get("pass")).and_then(Value::as_str);
-                if skipped.is_none() && let Some(skip) = skip {
+                if skipped.is_none() && let Some(skip) = probe["skip"].as_str() {
                     assert_eq!(target, skip, "wrong first candidate: {probe}");
                     skipped = Some(rule.index());
-                    run.skip(); // The real cursor's UDP/PASS continuation seam.
+                    run.skip(); // Simulate an outbound that declined UDP.
                     continue;
                 }
-                if let Some(previous) = skipped && probe.get("skip").is_some() {
+                if let Some(previous) = skipped {
                     assert_eq!(target, "REJECT", "protected route fell through: {probe}");
                     assert_eq!(rule.index(), previous + 1, "REJECT is not adjacent: {probe}");
                 }
-                assert_eq!(skip.is_some(), skipped.is_some());
+                assert_eq!(probe.get("skip").is_some(), skipped.is_some());
                 let result = (rule.index(), target.to_string(), ip_lookups);
                 let _ = run.finish();
                 return result;
@@ -218,7 +218,8 @@ fn negative_controls(config: &Value) {
     rejects(unsafe_dns);
 }
 
-fn main() {
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
     let args: Vec<String> = env::args().collect();
     assert_eq!(args.len(), 3, "expected repository root and evidence directory");
     let work = PathBuf::from(&args[2]);
@@ -253,8 +254,12 @@ fn main() {
                 .unwrap_or_else(|err| panic!("{name}: compile: {err}"));
             assert_eq!(program.len(), profile.rules.iter().count());
             assert!(program.deferred_geo().is_empty());
+            let tunnel = concord_switch::install(profile.clone(), program, geo.clone(), &work);
+            let runtime = tunnel.runtime().unwrap();
+            checked += concord_switch::check(&tunnel, &runtime.outbounds).await;
+            let program = &runtime.program;
             for probe in bundle["probes"].as_array().unwrap() {
-                check_probe(&program, &geo, probe);
+                check_probe(program, &geo, probe);
                 checked += 1;
             }
             // Swap the live set, rather than appending a simulated download to the fallback.
@@ -280,17 +285,17 @@ fn main() {
                 json!({"host":"", "ip":"192.168.1.1", "target":"漏网之鱼"}),
                 json!({"host":"", "ip":"192.0.2.5", "target":"DIRECT"}),
             ] {
-                check_probe(&program, &geo, &probe);
+                check_probe(program, &geo, &probe);
                 checked += 1;
             }
             if profile.sub_rules.contains_key("host-branch") {
                 for (host, target) in [("branch.example", "legacy-host"), ("miss.example", "REJECT")] {
-                    check_probe(&program, &geo, &json!({"host": host, "target": target, "sub_rule": "host-branch"}));
+                    check_probe(program, &geo, &json!({"host": host, "target": target, "sub_rule": "host-branch"}));
                     checked += 1;
                 }
             }
             println!("PASS Concord {name}: {} rules, {} declared groups, merge_min={merge_min}", program.len(), config["proxy-groups"].as_array().unwrap().len());
         }
     }
-    println!("PASS Concord public config/rules APIs: {checked} synthetic route assertions; no network requests");
+    println!("PASS Concord config, rules, groups and tunnel APIs: {checked} synthetic route assertions; no network requests");
 }
