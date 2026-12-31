@@ -116,6 +116,14 @@ function servicePolicies(policy, file) {
 // Only the historical configuration gains the new selector, final provider and optional route.
 function addAdBlocking(output) {
   const groups = output['proxy-groups'];
+  // The collision fixture's retained group predates the selector. Its sub-rule follows the alias.
+  const inherited = groups.find(group => group.name === '广告拦截');
+  if (inherited) {
+    assert.equal(inherited.hidden, true);
+    assert.deepEqual(output['sub-rules'].dedicated, ['MATCH,广告拦截']);
+    inherited.name = '__SKULL_DEP__广告拦截';
+    output['sub-rules'].dedicated = ['MATCH,__SKULL_DEP__广告拦截'];
+  }
   const games = groups.findIndex(group => group.name === '游戏平台');
   assert.ok(games >= 0);
   groups.splice(games + 1, 0, {
