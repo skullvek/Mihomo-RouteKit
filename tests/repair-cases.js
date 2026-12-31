@@ -101,4 +101,16 @@ cases.push({label: 'pass-rule-reserved', input: {
   proxies: [node('PASS-RULE'), node('x', {'dialer-proxy': 'g'})],
   'proxy-groups': [{name: 'g', type: 'select', proxies: ['PASS-RULE']}]
 }, rawMembers: {g: ['PASS-RULE']}, members: {g: ['PASS-RULE']}, diagnostic: '已重命名', intentionalDelta: true});
+cases.push({
+  label: 'ad-group-collision',
+  input: {
+    proxies: [node('日本01')],
+    'proxy-groups': [{name: '广告拦截', type: 'select', proxies: ['日本01']}],
+    'sub-rules': {dedicated: ['MATCH,广告拦截']}
+  },
+  subRules: {dedicated: ['MATCH,__SKULL_DEP__广告拦截']},
+  hiddenGroups: ['__SKULL_DEP__广告拦截'],
+  members: {广告拦截: ['REJECT', 'PASS'], __SKULL_DEP__广告拦截: ['日本01']},
+  intentionalDelta: true
+});
 module.exports = {cases, regions, node};

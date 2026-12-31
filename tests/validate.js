@@ -97,9 +97,15 @@ for (const file of SCRIPTS) {
   });
   test(`${file}: core design contracts`, () => {
     const c = execute(file, fixture('direct-proxies'));
-    assert.equal(Object.keys(c['rule-providers']).filter(name => name.startsWith('SKULL_')).length, file === SCRIPTS[0] ? 46 : 43);
-    // 香港 + 美国两个地区：4 基础 + 4 AI + 10 服务 + 2 聚合 + 2 隐藏自动 = 22。
-    assert.equal(c['proxy-groups'].length, 22);
+    assert.equal(Object.keys(c['rule-providers']).filter(name => name.startsWith('SKULL_')).length, file === SCRIPTS[0] ? 47 : 44);
+    // 香港 + 美国两个地区：4 基础 + 4 AI + 10 服务 + 1 广告拦截 + 2 聚合 + 2 隐藏自动。
+    assert.equal(c['proxy-groups'].length, 23);
+    assert.deepEqual(c['proxy-groups'].slice(17, 20).map(g => g.name), ['游戏平台', '广告拦截', '香港聚合']);
+    const ads = c['proxy-groups'][18];
+    assert.equal(ads.type, 'select');
+    assert.ok(!ads.hidden);
+    assert.deepEqual(ads.proxies, ['REJECT', 'PASS']);
+    assert.equal(ads['default-selected'], 'REJECT');
     const regionNames = c['proxy-groups'].map(g => g.name).filter(name => /聚合$|^其他地区$/.test(name));
     assert.deepEqual(regionNames, ['香港聚合', '美国聚合']);
     const proxyOnly = ['ChatGPT', 'Claude', 'Gemini / NotebookLM', AI_INTERNATIONAL, '国外流量'];
@@ -157,7 +163,7 @@ for (const file of SCRIPTS) {
 
   test(`${file}: mandatory proxy routes reject an unsupported UDP outbound before weaker matches`, () => {
     const {rules} = execute(file, fixture('direct-proxies'));
-    assert.equal(rules.length, file === SCRIPTS[0] ? 98 : 100);
+    assert.equal(rules.length, file === SCRIPTS[0] ? 99 : 101);
     const gemini = rules.filter(rule => rule.startsWith('DOMAIN-SUFFIX,') && rule.endsWith(',Gemini / NotebookLM'));
     assert.equal(gemini.length, 7);
     const guarded = [
@@ -403,6 +409,34 @@ for (const file of SCRIPTS) {
       else assert.ok(matches(other, real[0]), 'Turkey route remains selectable');
     }
   });
+  test(`${file}: ad blocking is a single optional route with no DNS override`, () => {
+    const c = execute(file, fixture('direct-proxies'));
+    const provider = c['rule-providers'].SKULL_Ads;
+    assert.equal(provider.format, 'mrs');
+    assert.equal(provider.behavior, 'domain');
+    assert.ok(provider.url.endsWith('/geo/geosite/category-ads-all.mrs'));
+    assert.equal(provider.interval, 86400);
+    assert.equal(provider.proxy, '国外流量');
+    const index = c.rules.indexOf('RULE-SET,SKULL_Ads,广告拦截');
+    assert.equal(c.rules[index - 1], 'RULE-SET,SKULL_CustomProxy,REJECT');
+    assert.equal(c.rules[index + 1], 'RULE-SET,SKULL_AppleCN,DIRECT');
+    assert.deepEqual(c.rules.filter(rule => rule.includes('SKULL_Ads')), ['RULE-SET,SKULL_Ads,广告拦截']);
+    assert.doesNotMatch(JSON.stringify(c.dns), /SKULL_Ads|广告拦截/);
+  });
+  test(`${file}: ad provider and cache collisions preserve the subscription and its references`, () => {
+    const input = fixture('direct-proxies');
+    const path = './ruleset/skull/category-ads-all.mrs';
+    const inherited = {type: 'file', behavior: 'domain', format: 'mrs', path};
+    input['rule-providers'] = {SKULL_Ads: inherited};
+    input['sub-rules'] = {old: ['RULE-SET,SKULL_Ads,DIRECT']};
+    const c = execute(file, input);
+    assert.deepEqual(c['rule-providers'].SKULL_Ads, inherited);
+    assert.deepEqual(c['sub-rules'].old, ['RULE-SET,SKULL_Ads,DIRECT']);
+    assert.ok(c.rules.includes('RULE-SET,__SKULL_RULE__SKULL_Ads,广告拦截'));
+    const project = c['rule-providers'].__SKULL_RULE__SKULL_Ads;
+    assert.equal(project.path, './ruleset/skull/_category-ads-all.mrs');
+    assert.ok(project.url.endsWith('/category-ads-all.mrs'));
+  });
   test(`${file}: custom patches preserve LAN and AI priority`, () => {
     const c = execute(file, fixture('direct-proxies'));
     const index = name => c.rules.findIndex(rule => rule.startsWith('RULE-SET,' + name + ','));
@@ -473,7 +507,7 @@ for (const file of SCRIPTS) {
     assert.deepEqual(sg['proxy-groups'].filter(g => /聚合$|^其他地区$/.test(g.name)).map(g => g.name), ['新加坡聚合']);
     assert.ok(sg['proxy-groups'].some(g => g.name === '新加坡自动'), 'hidden auto group follows its aggregate');
     assert.ok(!sg['proxy-groups'].some(g => /^(?:香港|澳门|台湾|韩国|日本|美国|欧洲|其他)/.test(g.name)), 'no empty region groups');
-    assert.equal(sg['proxy-groups'].length, 20);
+    assert.equal(sg['proxy-groups'].length, 21);
     assert.deepEqual(sg['proxy-groups'].find(g => g.name === AI_INTERNATIONAL).proxies, ['全球手动', '自动选择', '新加坡聚合']);
     references(sg);
 
@@ -486,7 +520,7 @@ for (const file of SCRIPTS) {
     const remote = {proxies: [], 'proxy-providers': {airport: {type: 'http', url: 'https://example.com/sub.yaml', path: './providers/airport.yaml'}}};
     const unknown = execute(file, remote);
     assert.equal(unknown['proxy-groups'].filter(g => /聚合$|^其他地区$/.test(g.name)).length, 9);
-    assert.equal(unknown['proxy-groups'].length, 36);
+    assert.equal(unknown['proxy-groups'].length, 37);
 
     // 旧配置引用了被跳过的地区组：改指 国外流量，不留悬空引用。
     const stale = {

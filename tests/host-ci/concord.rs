@@ -167,17 +167,18 @@ fn drive(program: &RouteProgram, geo: &GeoStore, probe: &Value) -> (usize, Strin
             Step::NeedScript { name, .. } => panic!("unexpected script request {name}"),
             Step::Done => panic!("no target for {probe}"),
             Step::Candidate { target, rule } => {
-                if skipped.is_none() && let Some(skip) = probe["skip"].as_str() {
+                let skip = probe.get("skip").or_else(|| probe.get("pass")).and_then(Value::as_str);
+                if skipped.is_none() && let Some(skip) = skip {
                     assert_eq!(target, skip, "wrong first candidate: {probe}");
                     skipped = Some(rule.index());
                     run.skip(); // The real cursor's UDP/PASS continuation seam.
                     continue;
                 }
-                if let Some(previous) = skipped {
+                if let Some(previous) = skipped && probe.get("skip").is_some() {
                     assert_eq!(target, "REJECT", "protected route fell through: {probe}");
                     assert_eq!(rule.index(), previous + 1, "REJECT is not adjacent: {probe}");
                 }
-                assert_eq!(probe.get("skip").is_some(), skipped.is_some());
+                assert_eq!(skip.is_some(), skipped.is_some());
                 let result = (rule.index(), target.to_string(), ip_lookups);
                 let _ = run.finish();
                 return result;

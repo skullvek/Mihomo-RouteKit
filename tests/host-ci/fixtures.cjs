@@ -37,8 +37,10 @@ function contracts(config, input) {
   }
   for (const name of ['Microsoft', 'Apple', '游戏平台']) assert.ok(group(name).proxies.includes('DIRECT'), name);
   assert.equal(group('漏网之鱼').proxies[0], '国外流量');
+  assert.deepEqual(group('广告拦截').proxies, ['REJECT', 'PASS']);
+  assert.equal(group('广告拦截')['default-selected'], 'REJECT');
   assert.equal(groups.filter(g => g.type === 'url-test' && g.hidden).length, 2);
-  assert.equal(config.rules.length, host === 'cvr' ? 98 : 100);
+  assert.equal(config.rules.length, host === 'cvr' ? 99 : 101);
   assert.ok(config.rules.includes('RULE-SET,SKULL_ChinaIP,DIRECT,no-resolve'));
   assert.ok(config.rules.includes('DOMAIN-SUFFIX,cn.pool.ntp.org,DIRECT'));
   assert.deepEqual(config.rules.slice(-2), ['MATCH,漏网之鱼', 'MATCH,REJECT']);
@@ -166,9 +168,11 @@ function routing(bundle) {
   }
   for (const [host, sets, target] of [
     ['lan-overlap.example', ['Lan', 'OpenAI'], 'DIRECT'],
-    ['ai-overlap.example', ['OpenAI', 'CustomDirect', 'China'], 'ChatGPT'],
-    ['direct-overlap.example', ['CustomDirect', 'CustomProxy', 'China'], 'DIRECT'],
-    ['proxy-overlap.example', ['CustomProxy', 'China'], '国外流量'],
+    ['ai-overlap.example', ['OpenAI', 'CustomDirect', 'Ads', 'China'], 'ChatGPT'],
+    ['direct-overlap.example', ['CustomDirect', 'CustomProxy', 'Ads', 'China'], 'DIRECT'],
+    ['proxy-overlap.example', ['CustomProxy', 'Ads', 'China'], '国外流量'],
+    ['ad-service.example', ['Ads', 'Google', 'Foreign'], '广告拦截'],
+    ['ad-local.example', ['Ads', 'AppleCN', 'Apple'], '广告拦截'],
     ['foreign-overlap.example', ['Foreign', 'China'], '国外流量'],
     ['domestic-game.example', ['GamesCN', 'Xbox', 'Foreign'], 'DIRECT'],
     ['domestic-apple.example', ['AppleCN', 'Apple', 'Foreign'], 'DIRECT'],
@@ -184,6 +188,8 @@ function routing(bundle) {
     add(host, 'Gemini / NotebookLM');
     add('child.' + host, 'REJECT', {skip: 'Gemini / NotebookLM', network: 'udp'});
   }
+  add('ad-service.example', 'Google', {pass: '广告拦截'});
+  add('ad-local.example', 'DIRECT', {pass: '广告拦截', network: 'udp'});
   add('today.ai', '国外流量');
   add('child.today.ai', 'REJECT', {skip: '国外流量', network: 'udp'});
   add('api.ipify.org', 'REJECT', {skip: '全球手动', network: 'udp'});

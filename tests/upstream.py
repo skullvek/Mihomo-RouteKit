@@ -184,6 +184,8 @@ CASES = [
     ('Claude', 'Claude', ['claude.ai']),
     ('Gemini / NotebookLM', 'Gemini / NotebookLM', ['gemini.google.com']),
     ('Google', '国外流量', ['www.google.com', 'scholar.google.cn']),
+    ('广告拦截', '国外流量', ['doubleclick.net', 'pagead2.googlesyndication.com']),
+    ('DIRECT', 'DIRECT', ['gdtimg.com']),  # CustomDirect takes priority over the ads list.
     ('YouTube', '国外流量', ['www.youtube.com']),
     ('GitHub', '国外流量', ['github.com']),
     ('Apple', '国外流量', ['appleid.apple.com']),
@@ -259,8 +261,8 @@ def main():
     clients = json.loads(subprocess.check_output(['node', '-e', MANIFEST], cwd=ROOT, timeout=30))
     desktop, mobile = clients
     manifest = desktop['mrs']
-    if manifest != mobile['mrs'] or len(manifest) != 38 or len({v[0] for v in manifest.values()}) != 38:
-        raise SystemExit('Expected the same 38 distinct MRS resources on both clients')
+    if manifest != mobile['mrs'] or len(manifest) != 39 or len({v[0] for v in manifest.values()}) != 39:
+        raise SystemExit('Expected the same 39 distinct MRS resources on both clients')
     directory = Path(tempfile.mkdtemp(prefix='mihomo-ci-upstream-', dir=os.environ['RUNNER_TEMP']))
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = pool.map(lambda item: check(item, directory), manifest.items())

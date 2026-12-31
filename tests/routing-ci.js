@@ -203,7 +203,7 @@ async function sendHttpConnect(port, host, dstPort, check) {
   }
 }
 
-async function routingRuntime(script, directory, origin, setDirectAvailable, tools) {
+async function routingRuntime(script, directory, origin, setRulesAvailable, tools) {
   const {binary, fullConfig, request, eventually, stop} = tools;
   const output = execute(script, {proxies: [node('NoUDP', {server: '127.0.0.1', port: 1, udp: false})]});
   const out = fullConfig(output, directory, origin);
@@ -225,26 +225,28 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
   const cnAIDns = 'dns.ai-cn.example';
   out['rule-providers'].SKULL_ChinaAIInternational?.payload.push(aiHost, aiDns);
   const sets = {
-    SKULL_Google: ['probe.ai.google.dev', 'google-udp.example', 'dns-service.example', '+.gemini.google.com', '+.gemini.google'],
+    SKULL_Google: ['ad-google.example', 'probe.ai.google.dev', 'google-udp.example', 'dns-service.example', '+.gemini.google.com', '+.gemini.google'],
     SKULL_Microsoft: ['xboxlive.com', '+.github.com', '+.windows.net', 'login.example', 'office-cn.example'],
     SKULL_MicrosoftCN: ['office-cn.example'],
     SKULL_Apple: ['apple-intl.example', 'apple-cn.example'], SKULL_AppleCN: ['apple-cn.example'],
     SKULL_Xbox: ['xboxlive.com', 'cdn.example', 'manual-game.example'], SKULL_GamesDownloadCN: ['cdn.example'],
-    SKULL_China: ['+.today.ai', '+.larksuite.com', '+.aliyuncs.com', '+.tencentcos.cn', '+.ibytedtos.com',
+    SKULL_China: ['ad-cn.example', '+.today.ai', '+.larksuite.com', '+.aliyuncs.com', '+.tencentcos.cn', '+.ibytedtos.com',
       'dns.probe.ai.google.dev', 'manual-game.example', ipCheck, ipCheckDns,
       otherHost, otherDns, aiHost, aiDns, cnAI, cnAIDns, 'chat.qwen.ai', 'ip.cn', 'myip.ipip.net',
       '+.gemini.google.com', '+.gemini.google', overlap, localGemini, 'dns-service.example', 'dns-shared.example', 'cdn.example'],
-    SKULL_Foreign: ['overseas.example', 'dns-shared.example', 'office-cn.example', 'apple-cn.example',
+    SKULL_Foreign: ['ad-foreign.example', 'overseas.example', 'dns-shared.example', 'office-cn.example', 'apple-cn.example',
       'cdn.example', 'www.antdigital.com', 'ntp.aliyun.com', '+.pool.ntp.org']
   };
   if (checkInnerTrace) sets.SKULL_Foreign.push(traceHost);
   for (const [name, domains] of Object.entries(sets)) fs.writeFileSync(out['rule-providers'][name].path, domains.join('\n') + '\n');
   fs.writeFileSync(out['rule-providers'].SKULL_ChinaIP.path, '127.0.0.2/32\n');
-  for (const name of ['SKULL_Lan', 'SKULL_CustomDirect', 'SKULL_CustomProxy', 'SKULL_OpenAI', 'SKULL_Claude', 'SKULL_Gemini', 'SKULL_GitHub']) {
+  for (const name of ['SKULL_Lan', 'SKULL_CustomDirect', 'SKULL_CustomProxy', 'SKULL_Ads', 'SKULL_OpenAI', 'SKULL_Claude', 'SKULL_Gemini', 'SKULL_GitHub']) {
     out['rule-providers'][name] = {...output['rule-providers'][name],
       url: origin + '/' + name, path: path.join(directory, name + '.cache'), proxy: 'DIRECT'};
   }
   out['rule-providers'].SKULL_Lan.payload = [...output['rule-providers'].SKULL_Lan.payload, localGemini];
+  // Loopback updates use text. Upstream CI exercises the actual downloaded MRS.
+  out['rule-providers'].SKULL_Ads.format = 'text';
   for (const name of ['SKULL_OpenAI', 'SKULL_Claude']) {
     out['rule-providers'][name].payload = [...output['rule-providers'][name].payload, overlap];
   }
@@ -341,6 +343,8 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
       assert.equal(proxies.SupportsUDP.udp, true);
       assert.equal(proxies.NoUDP.udp, false);
       assert.equal(proxies['全球手动'].now, 'NoUDP');
+      assert.equal(proxies['广告拦截'].now, 'REJECT');
+      assert.match(log, /initial rule provider SKULL_Ads error/i);
       assert.equal(proxies['Gemini / NotebookLM'].now, 'RouteMarker');
       for (const name of [aiGroup, 'Microsoft', 'Apple', '游戏平台']) assert.equal(proxies[name].now, '全球手动', name);
       assert.match(log, /initial rule provider SKULL_CustomDirect error/i);
@@ -379,9 +383,14 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
       ['dns.wise.com', 2], ['dns.router.lan', 5], [ipCheckDns, 6], [otherDns, 2], [aiDns, 7], [cnAIDns, 2],
       ['chat.qwen.ai', 7], ['ip.cn', 6], ['myip.ipip.net', 6], ['dns.gemini.google.com', 4], ['dns.gemini.google', 4],
       [localGemini, 5], [overlap, 8]];
-    const checkRoute = (host, evidence, port = dstPort) => sendSocksUDP(sockets, inbound, host, port, () => eventually('UDP ' + host, child, () => log, () => {
-      assert.match(log.split('\n').filter(line => line.includes('[UDP]') && line.includes('--> ' + host + ':' + port + ' ')).join('\n'), evidence);
-    }));
+    const checkRoute = (host, evidence, port = dstPort) => {
+      // A previous connection to the same destination may have used a different selection.
+      const start = log.length;
+      return sendSocksUDP(sockets, inbound, host, port, () => eventually('UDP ' + host, child, () => log, () => {
+        const lines = log.slice(start).split('\n').filter(line => line.includes('[UDP]') && line.includes('--> ' + host + ':' + port + ' '));
+        assert.match(lines.join('\n'), evidence);
+      }));
+    };
     for (const [host, result, route, port] of policyCases) {
       // Leave these names out of hosts so DIRECT must use the production resolver selection.
       if (route) await checkRoute(host, route, port);
@@ -453,8 +462,8 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
     assert.equal(proxies['全球手动'].now, 'RouteMarker');
     const manualRoute = /RuleSet\(SKULL_IPCheck\) using 全球手动\[RouteMarker\]/;
     await checkRoute(ipCheck, manualRoute);
-    const checkTCP = (target, evidence) => eventually('TCP ' + target, child, () => log, () => {
-      assert.match(log.split('\n').filter(line => line.includes('[TCP]') && line.includes(target)).join('\n'), evidence);
+    const checkTCP = (target, evidence, start = 0) => eventually('TCP ' + target, child, () => log, () => {
+      assert.match(log.slice(start).split('\n').filter(line => line.includes('[TCP]') && line.includes(target)).join('\n'), evidence);
     });
     await sendHttpConnect(inbound, ipCheck, dstPort, target => checkTCP(target, manualRoute));
     if (checkInnerTrace) {
@@ -467,7 +476,32 @@ async function routingRuntime(script, directory, origin, setDirectAvailable, too
       // Restore the UDP-disabled node for the provider refresh checks below.
       await select('自动选择', proxies['自动选择'].now);
     }
-    setDirectAvailable();
+    // With no cache and a failed download the Google rule still wins.
+    const googleRoute = /RuleSet\(SKULL_Google\) using Google\[RouteMarker\]/;
+    const blocked = /RuleSet\(SKULL_Ads\) using 广告拦截\[REJECT\]/;
+    const checkAdTCP = evidence => {
+      const start = log.length;
+      return sendHttpConnect(inbound, 'ad-google.example', 443, target => checkTCP(target, evidence, start));
+    };
+    await checkAdTCP(googleRoute);
+    setRulesAvailable();
+    await request(endpoint + '/providers/rules/SKULL_Ads', {method: 'PUT'});
+    await checkAdTCP(blocked);
+    for (const host of ['ad-google.example', 'ad-cn.example', 'ad-foreign.example']) {
+      await checkRoute(host, blocked, 443);
+    }
+    assert.deepEqual(await resolver.resolve4('ad-cn.example'), ['127.0.0.2']);
+    assert.deepEqual(await resolver.resolve4('ad-google.example'), ['127.0.0.3']);
+    await select('广告拦截', 'PASS');
+    await checkAdTCP(googleRoute);
+    await checkRoute('ad-google.example', googleRoute, 443);
+    await checkRoute('ad-cn.example', /RuleSet\(SKULL_China\) using DIRECT/, 443);
+    await select('国外流量', '全球手动');
+    await checkRoute('ad-foreign.example', /RuleSet\(SKULL_Foreign\) using 国外流量\[RouteMarker\]/, 443);
+    await select('国外流量', '自动选择');
+    await select('广告拦截', 'REJECT');
+    await checkAdTCP(blocked);
+    await checkRoute('ad-cn.example', blocked, 443);
     await request(endpoint + '/providers/rules/SKULL_CustomDirect', {method: 'PUT'});
     await checkRoute('next.example', /RuleSet\(SKULL_CustomDirect\) using DIRECT/);
     await request(endpoint + '/providers/rules/SKULL_CustomProxy', {method: 'PUT'});
@@ -580,12 +614,14 @@ async function offlineFallbackRuntime(script, directory, origin, tools) {
   out.mode = 'rule';
   // Existing private hosts override: no-resolve must not erase an address already present.
   out.hosts = {'local.today.ai': '127.0.0.1'};
-  for (const name of ['SKULL_LanIP', 'SKULL_China', 'SKULL_CustomDirect']) {
+  for (const name of ['SKULL_LanIP', 'SKULL_China', 'SKULL_CustomDirect', 'SKULL_Ads']) {
     out['rule-providers'][name] = {...output['rule-providers'][name],
       url: origin + '/' + name, path: path.join(directory, name + '.cache'), proxy: 'DIRECT'};
   }
   // A still-valid cache from the older list includes all Qianwen regions as direct.
   fs.writeFileSync(out['rule-providers'].SKULL_CustomDirect.path, 'cached.example\n+.qianwenaiapi.com\n');
+  out['rule-providers'].SKULL_Ads.format = 'text';
+  fs.writeFileSync(out['rule-providers'].SKULL_Ads.path, 'cached-ad.example\n');
   const sockets = [];
   let child;
   let closed;
@@ -661,6 +697,9 @@ async function offlineFallbackRuntime(script, directory, origin, tools) {
     await sendSocksUDP(sockets, inbound, 'local.today.ai', dstPort, () => eventually('private hosts precedence', child, () => log, () => {
       assert.match(log.split('\n').filter(line => line.includes('local.today.ai:' + dstPort)).join('\n'),
         /RuleSet\(SKULL_LanIP\) using DIRECT/);
+    }));
+    await sendSocksUDP(sockets, inbound, 'cached-ad.example', dstPort, () => eventually('cached ads', child, () => log, () => {
+      assert.match(log, /cached-ad\.example:\d+ .*RuleSet\(SKULL_Ads\) using 广告拦截\[REJECT\]/);
     }));
     const overseas = 'us-east-1.maas.qianwenaiapi.com';
     await sendSocksUDP(sockets, inbound, overseas, dstPort, () => eventually('cached direct precedence', child, () => log, () => {

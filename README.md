@@ -40,6 +40,7 @@
 | AI 服务 | ChatGPT、Claude、Gemini / NotebookLM、国产 AI 国际版分别分流，**不提供 `DIRECT` 路径**；四组首次默认 `全球手动` |
 | 常用国际服务 | Google、GitHub、X、YouTube、流媒体（Netflix / Disney+ / Prime Video / HBO Max / Spotify / TikTok）、Telegram、WhatsApp（域名 + Meta 网段 + 可识别的桌面进程，LAN 优先）、Microsoft、Apple 各有独立策略组，首次默认 `全球手动`。已收录的 Google 中国站、Apple CN 和 Microsoft CN 优先直连 |
 | 游戏平台 | 首次默认 `全球手动`，已收录的国内游戏与下载 CDN 优先直连 |
+| 广告拦截 | 两端默认拒绝命中广告规则的连接。切换到 `PASS` 后，新连接继续按服务和地区分流。详见[广告拦截](#广告拦截) |
 | 地区节点 | 香港、澳门、台湾、新加坡、韩国、日本、美国、欧洲、其他地区；节点清单完整时，仅为有节点的地区建组；支持自动测速与手动选择 |
 | 节点整理 | 过滤公告 / 流量提示等伪节点；静态节点先去重再裁剪地区；内联节点按地区分桶、同地区保留订阅原顺序；欧洲与「其他地区」再按国家分组 |
 | Provider | 补齐缺失的健康检查参数，保留显式的 `enable: false`。自动测速组可能另行探测 |
@@ -54,10 +55,10 @@
 
 | 客户端 | 平台 | 脚本版本 | 脚本 |
 | --- | --- | --- | --- |
-| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.27-r1` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
-| **FlClash** | Android / Windows / macOS / Linux | `2026.12.27-r1` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
+| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.31-r1` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
+| **FlClash** | Android / Windows / macOS / Linux | `2026.12.31-r1` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
 
-> 两份脚本顶部版本标识当前统一为 `2026.12.27-r1`，并非每次补丁提交都修改版本标识。
+> 两份脚本顶部版本标识当前统一为 `2026.12.31-r1`，并非每次补丁提交都修改版本标识。
 
 > **从旧版升级**时，客户端可能恢复已保存的选择。要让国际服务走代理，请在规则模式下检查 `Microsoft`、`Apple` 和 `游戏平台`，将仍选为 `DIRECT` 的组切到 `全球手动`。已收录的中国区服务和国内游戏下载仍优先直连。FlClash 用户请同时刷新 `SKULL_CustomDirect` 和 `SKULL_CustomProxy` 两个规则集。
 >
@@ -91,7 +92,7 @@ v0.9.6 仍通过 `main(config)` 调用脚本。下面沿用「扩展 → 脚本�
 5. 导入完成后，返回该订阅的扩展页面，**选中刚保存的脚本**，确认其显示选中状态，再返回并重新应用配置。只保存脚本、未绑定订阅不会生效。
 6. 检查 **DNS 字段覆写**：v0.9.0 起已移除旧的 DNS 总覆写开关，改为按选中字段应用；要完整采用脚本的 DNS 策略，应取消客户端中已选的 DNS 覆写字段，避免重写上游、policy、fallback 与 Fake-IP 设置。这里是取消字段覆写，**保留脚本生成的 `dns.enable: true`**。旧版仍有 DNS 覆写总开关时，关闭该覆写开关。
 7. 在 **进阶配置 → 网络** 中关闭 **追加系统 DNS**。v0.9.6 开启该选项时会在脚本之后设置 `dns.append-system: true`，使系统 DNS 也可能参与普通解析。保留 LAN 专用的 `system` policy。
-8. 代理页应显示 18 个固定主策略组（基础 / AI / 服务），外加订阅里实际存在节点的地区聚合组（最多 9 个），每个地区聚合组对应一个隐藏地区测速组。首次加载时，`国外流量`、四个 AI 组和十个服务组均应选中 `全球手动`。若当前订阅已经保存过选择，客户端会优先恢复它。
+8. 代理页应显示 19 个固定主策略组（基础 / AI / 服务 / 广告拦截），外加订阅里实际存在节点的地区聚合组（最多 9 个），每个地区聚合组对应一个隐藏地区测速组。首次加载时，`国外流量`、四个 AI 组和十个服务组均应选中 `全球手动`，`广告拦截` 默认选中 `REJECT`。若当前订阅已经保存过选择，客户端会优先恢复它。
 
 TUN / Android VPN、运行模式、顶层 IPv6 与进程识别由 FlClash 客户端设置控制；没有完整 IPv6 代理链路时，在 App 中关闭 IPv6。桌面 TUN 的严格路由请在客户端中设置并检查最终配置。
 
@@ -147,6 +148,7 @@ https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/FlClash-mihomoSc
 | ChatGPT / Claude / Gemini / NotebookLM | 对应 AI 组 | AI 组只提供代理路径；首次默认 `全球手动` |
 | WorkBuddy / CodeBuddy、MiniMax Code、千问新加坡和美国 API 等已收录国际入口 | `国产 AI 国际版` | 可与 `国外流量` 分开选节点；国内版和共享主机不纳入新组 |
 | [公网 IP 检测](./rules/ip-check.list) | `全球手动` | 只匹配已收录主机名，早于国内外通用分类；不支持 UDP 时拒绝 |
+| 命中 `SKULL_Ads` 的广告域名 | `广告拦截` → `REJECT` | 自定义直连和代理补丁优先。选 `PASS` 可关闭拦截 |
 | 已收录的 Google 中国站、Apple CN / Microsoft CN / 国内游戏与下载 CDN | `DIRECT` | 中国区补丁与专用规则优先于通用服务和游戏平台规则 |
 | Google / GitHub / X / YouTube / 流媒体 / Telegram / WhatsApp / Microsoft / Apple | 对应服务组 | 首次默认 `全球手动`，也可手动选择 `自动选择`、地区聚合组或 `DIRECT` |
 | WhatsApp 进程与 Meta 网段 | `WhatsApp` | 可识别时优先匹配桌面进程，仅 LAN 域名与私有 IP 规则在前；`facebook.mrs` 的 Meta 网段规则在后面的 IP 阶段 |
@@ -162,29 +164,29 @@ https://raw.githubusercontent.com/skullvek/Mihomo-RouteKit/main/FlClash-mihomoSc
 ```mermaid
 flowchart TD
     A["机场订阅"] --> B["两端覆写脚本"]
-    B --> C["策略组：18 固定 + 地区组"]
-    B --> D["98 / 100 条主分流规则"]
-    E["38 个上游规则集"] --> D
+    B --> C["策略组：19 固定 + 地区组"]
+    B --> D["99 / 101 条主分流规则"]
+    E["39 个上游规则集"] --> D
     F["3 个远端补丁与 2 份共享内置清单"] --> D
     I["桌面端 3 个本地 DNS 规则集"] --> G
     F --> G["Fake-IP 与 DNS 分流"]
-    E --> G
+    E -->|参与 DNS 的域名集| G
     D --> H["客户端配置"]
     G --> H
     C --> H
 ```
 
-> 两份脚本固定定义 18 个主策略组（基础 4 + AI 4 + 服务 10），当节点清单可确认时，只为实际有节点的地区各建 2 组（可见聚合组 + 隐藏自动组）：9 个地区共 36 组，1 个地区共 20 组；无法枚举全部节点时保留所有地区。订阅节点、provider、listener、tunnel、NTP、Rule Provider 或子规则仍引用的旧组会额外保留并隐藏。
+> 两份脚本固定定义 19 个主策略组（基础 4 + AI 4 + 服务 10 + 广告拦截 1），当节点清单可确认时，只为实际有节点的地区各建 2 组（可见聚合组 + 隐藏自动组）：9 个地区共 37 组，1 个地区共 21 组；无法枚举全部节点时保留所有地区。订阅节点、provider、listener、tunnel、NTP、Rule Provider 或子规则仍引用的旧组会额外保留并隐藏。
 
 ### 默认配置规模
 
 | 项目 | Clash Verge Rev | FlClash |
 | --- | --- | --- |
-| 脚本定义策略组 | **20–36**（按订阅地区数） | **20–36** |
-| 主界面可见组 | **18–27** | **18–27** |
+| 脚本定义策略组 | **21–37**（按订阅地区数） | **21–37** |
+| 主界面可见组 | **20–28** | **20–28** |
 | 隐藏地区测速组 | **1–9** | **1–9** |
-| 主分流规则 | **98** | **100** |
-| `SKULL_*` Rule Providers | **46** | **43** |
+| 主分流规则 | **99** | **101** |
+| `SKULL_*` Rule Providers | **47** | **44** |
 
 上表按至少有一个地区节点的常见订阅计；可确认没有可用节点时仅保留固定组。
 
@@ -194,9 +196,9 @@ flowchart TD
 
 ### 结构总览
 
-![两端扩展脚本的策略组结构：主界面最多 27 个策略组，国产 AI 国际版排在 Gemini / NotebookLM 后，右侧为各组可选项](assets/proxy-groups.png)
+![两端扩展脚本的策略组结构：主界面最多 28 个策略组，广告拦截排在游戏平台之后，默认 REJECT，选 PASS 继续分流](assets/proxy-groups.png)
 
-> 两端策略组结构一致。图中是保留 9 个地区时的主界面顺序，另有 9 个隐藏地区测速组。`国外流量`、四个 AI 组及十个服务组首次均默认 `全球手动`。节点清单可确认时，无节点的地区不建组。
+> 两端策略组结构一致。图中是保留 9 个地区时的主界面顺序，另有 9 个隐藏地区测速组。`国外流量`、四个 AI 组及十个服务组首次均默认 `全球手动`，`广告拦截` 默认 `REJECT`。节点清单可确认时，无节点的地区不建组。
 
 ### 主界面显示顺序（两端一致）
 
@@ -205,7 +207,8 @@ flowchart TD
 | 01–04 基础 | `全球手动` → `自动选择` → `国外流量` → `漏网之鱼` |
 | 05–08 AI | `ChatGPT` → `Claude` → `Gemini / NotebookLM` → `国产 AI 国际版` |
 | 09–18 服务 | `Google` → `GitHub` → `X` → `YouTube` → `流媒体` → `Telegram` → `WhatsApp` → `Microsoft` → `Apple` → `游戏平台` |
-| 19+ 地区 | 按订阅实际地区依次出现：`香港聚合` → `澳门聚合` → `台湾聚合` → `新加坡聚合` → `韩国聚合` → `日本聚合` → `美国聚合` → `欧洲聚合` → `其他地区`；缺哪个地区就跳过哪一组 |
+| 19 广告拦截 | `广告拦截` → `REJECT`（开启）或 `PASS`（关闭） |
+| 20+ 地区 | 按订阅实际地区依次出现：`香港聚合` → `澳门聚合` → `台湾聚合` → `新加坡聚合` → `韩国聚合` → `日本聚合` → `美国聚合` → `欧洲聚合` → `其他地区`；缺哪个地区就跳过哪一组 |
 
 每个出现的地区聚合组都带一个对应的隐藏地区自动测速组。有专属规则的服务仍由各自策略组控制。
 
@@ -280,6 +283,21 @@ AI 组选项仅包含：
 `游戏平台` 组覆盖 Steam、Epic Games、Battle.net（Blizzard）、EA、Ubisoft、Riot 和 Xbox 的域名规则。选项依次是全球手动、自动选择、各地区聚合组、`DIRECT`，首次默认 `全球手动`。
 
 两端均让 `category-games@cn` 和 `category-game-platforms-download@cn` 先于游戏平台规则直连，涵盖已收录的国内游戏域名及下载 CDN。此组依靠域名规则；未知下载域名或直连 IP 不保证命中，下载前可在客户端连接页面检查实际策略。
+
+### 广告拦截
+
+在客户端的**规则模式**下，打开「游戏平台」下方的「广告拦截」。切换后请断开旧连接再试，尤其是复用会话的应用。
+
+| 选项 | 命中广告域名时的行为 |
+| --- | --- |
+| `REJECT`（首次默认） | 拒绝该连接，日志中可查看 `RuleSet(SKULL_Ads)` 和 `广告拦截[REJECT]` |
+| `PASS` | 继续匹配后面的规则。例如同时属于 Google 和广告清单的域名会继续进入 `Google` 组 |
+
+`SKULL_Ads` 使用 MetaCubeX 的 [category-ads-all.mrs](https://github.com/MetaCubeX/meta-rules-dat/blob/meta/geo/geosite/category-ads-all.mrs)，每 24 小时检查更新。更新失败时使用有效缓存。首次下载失败且没有缓存时，连接继续按后续规则分流，可在网络恢复后手动刷新 `SKULL_Ads`。
+
+拦截发生在连接阶段，DNS 仍按原有域名策略解析。此功能适用于内核能识别域名的独立广告请求。广告和正文共用同一主机时，域名规则无法区分两者，网页也可能保留广告空位。
+
+**排查误拦**时，先切换到 `PASS` 再重试登录、支付或播放。若功能恢复，切回 `REJECT` 并核对日志中的命中域名。维护者可将确认需要固定出口的精确主机名加入 [直连补丁](./rules/direct.list) 或 [代理补丁](./rules/proxy.list)。两份补丁优先于广告拦截，也会指定该主机的 DNS 出口。
 
 ### 地区聚合组（1–9 个，可见）
 
@@ -398,7 +416,7 @@ Expire / Traffic Remaining / Website ...
 
 ## 分流规则
 
-Clash Verge Rev 有 **98 条**、FlClash 有 **100 条**主分流规则。内核按顺序匹配，处理 UDP 时会跳过不支持 UDP 的出站。
+Clash Verge Rev 有 **99 条**、FlClash 有 **101 条**主分流规则。内核按顺序匹配，处理 UDP 时会跳过不支持 UDP 的出站。
 
 | 阶段 | 内容 | 目标 | 条数 |
 | --- | --- | --- | ---: |
@@ -412,6 +430,7 @@ Clash Verge Rev 有 **98 条**、FlClash 有 **100 条**主分流规则。内核
 | 内置检测（FlClash） | `www.cloudflare.com` 的 `INNER` TCP/443 探针 | `全球手动`，随后是同条件 `REJECT` | 2 |
 | 公网 IP 检测 | `SKULL_IPCheck` 内置精确主机名 | `全球手动`，随后是同条件 `REJECT` | 2 |
 | 补丁 | `SKULL_CustomDirect` / `SKULL_CustomProxy` | `DIRECT` / `国外流量`，代理补丁带同条件 `REJECT` | 3 |
+| 广告 | `SKULL_Ads` | `广告拦截`，选 `PASS` 时继续到后续规则 | 1 |
 | 4 | `apple@cn` / `microsoft@cn` / 国内游戏平台与下载 CDN | `DIRECT` | 4 |
 | 5 | 七个平台域名规则 | `游戏平台`，各带同条件 `REJECT` | 14 |
 | 6 | YouTube / Google / GitHub / Microsoft / Apple / Telegram / WhatsApp / X / Netflix / Disney+ / Prime Video / HBO Max / Spotify / TikTok | 对应服务组，各带同条件 `REJECT` | 28 |
@@ -420,13 +439,14 @@ Clash Verge Rev 有 **98 条**、FlClash 有 **100 条**主分流规则。内核
 | 9 | Google / Telegram / Twitter / 流媒体 / Meta IP | 对应目标，`no-resolve`，各带同条件 `REJECT` | 10 |
 | 10 | China IP | `DIRECT`，`no-resolve` | 1 |
 | 末 | `MATCH` | `漏网之鱼` → `REJECT` | 2 |
-|  | **Clash Verge Rev / FlClash 合计** |  | **98 / 100** |
+|  | **Clash Verge Rev / FlClash 合计** |  | **99 / 101** |
 
 ### 关键优先级
 
 - LAN 域名、私有 IP（`no-resolve`）、AI、本地核心代理例外和 IP 检测位于自定义补丁之前；私有 IP 提前至 WhatsApp 进程规则之前，避免局域网纯 IP 通信被进程规则截走
 - 两端均在 AI 和核心代理规则之后直连 `cn.pool.ntp.org` 及其子域。`ntp.aliyun.com` 等已收录国内校时服务走直连补丁。其他校时请求（包括 UDP/123）按域名或已有 IP 分流
 - 自定义直连先于自定义代理，二者均优先于普通服务及 CN/Foreign 通用分类；CI 拒绝两个文件中的重叠规则
+- 广告规则排在两份补丁之后、国内专用集合和普通服务之前。LAN、WhatsApp 进程、AI、核心代理、校时及 IP 检测等前置规则先匹配
 - `gemini.google.com`、`gemini.google` 和原有的 NotebookLM、AI Studio、API 后缀共用本地路由与 DNS 保护。即使 Gemini 规则下载失败、Google 规则可用，这些入口仍先匹配 `Gemini / NotebookLM`。
 - AI、核心代理例外、IP 检测、代理补丁、WhatsApp 进程规则、游戏平台、14 条国际服务域名、5 条服务 IP（`no-resolve`）和 `geolocation-!cn` 在新会话匹配时，所选出口若向内核报告不支持 UDP，对应流量会被拒绝，不再串组或降到中国 IP / 兜底直连。当服务组或游戏平台选为 `DIRECT` 时，`DIRECT` 原生支持 UDP，不会触发后续 `REJECT`。未分类流量仍按 `漏网之鱼` 选择处理，跳过该组后由最后一条 `MATCH,REJECT` 接管
 - `google.cn`、`www.google.cn` 等已收录主机通过直连补丁优先于 Google 组。`apple@cn` 和 `microsoft@cn` 优先于相应的通用服务规则
@@ -455,7 +475,7 @@ Clash Verge Rev 有 **98 条**、FlClash 有 **100 条**主分流规则。内核
 
 ## Rule Providers
 
-两端共用 **43 个** `SKULL_*` Rule Providers：38 个来自 [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)，使用 `.mrs` 格式并通过 jsDelivr 拉取；3 个 `domain/text` 补丁集通过 GitHub Raw 拉取。这 41 个远端规则集经 `国外流量` 下载，默认更新间隔 `86400s`。`SKULL_IPCheck` 和 `SKULL_ChinaAIInternational` 随脚本内置（`type: inline`），无需下载或缓存。Clash Verge Rev 另有 `SKULL_GeminiLocal`、`SKULL_CoreProxy` 和 `SKULL_NtpLocal` 三个本地 DNS 规则集，合计 **46 个**，不增加远端请求。
+两端共用 **44 个** `SKULL_*` Rule Providers。39 个来自 [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)，使用 `.mrs` 格式并通过 jsDelivr 拉取；3 个 `domain/text` 补丁集通过 GitHub Raw 拉取。这 42 个远端规则集经 `国外流量` 下载，默认更新间隔 `86400s`。`SKULL_IPCheck` 和 `SKULL_ChinaAIInternational` 随脚本内置（`type: inline`），无需下载或缓存。Clash Verge Rev 另有 `SKULL_GeminiLocal`、`SKULL_CoreProxy` 和 `SKULL_NtpLocal` 三个本地 DNS 规则集，合计 **47 个**，不增加远端请求。
 
 ### 自维护补丁（3 个）
 
@@ -505,12 +525,13 @@ api.example.net
 
 如将脚本迁移到其他仓库，也应同时发布规则文件并修改对应 JS 中的 `CUSTOM_RULE_BASE`；只复制 JS 不会自动改为读取新位置的补丁。
 
-### 上游域名规则（两端均为 31 个）
+### 上游域名规则（两端均为 32 个）
 
 ```text
 private
 cn
 geolocation-!cn
+category-ads-all
 openai
 anthropic
 google-gemini
@@ -664,7 +685,7 @@ FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 D
 
 | 项目 | Clash Verge Rev | FlClash |
 | --- | --- | --- |
-| 固定组 + 地区组 / 主规则 / `SKULL_*` Rule Providers | 18–36 / 98 / 46 | 18–36 / 100 / 43 |
+| 固定组 + 地区组 / 主规则 / `SKULL_*` Rule Providers | 19–37 / 99 / 47 | 19–37 / 101 / 44 |
 | 地区自动测速组 | 0–9 个，全部隐藏 | 同 Clash Verge Rev |
 | 自动测速间隔 | 600s | 600s |
 | 节点排序 | 地区分桶 + 订阅原顺序 | 同一套逻辑，兼容 QuickJS |
@@ -777,7 +798,7 @@ Raw 下载错误与配置格式校验是不同环节。若已出现「此文件�
 <details>
 <summary><b>为什么最终策略组数量超过脚本定义数量？</b></summary>
 
-两份脚本固定定义 18 个主策略组，外加地区聚合组与同样数量的隐藏自动组，全部地区保留时共 36 组。若订阅还引用了旧策略组（包括子规则中的出站目标），必要的旧组会额外保留并隐藏。
+两份脚本固定定义 19 个主策略组，外加地区聚合组与同样数量的隐藏自动组，全部地区保留时共 37 组。若订阅还引用了旧策略组（包括子规则中的出站目标），必要的旧组会额外保留并隐藏。
 
 </details>
 
@@ -851,6 +872,7 @@ JavaScript 排序只能直接处理 `config.proxies` 中已经展开的节点。
 - Rule Provider / 策略组 / DNS 引用完整性、下载 URL 结构与本仓库文件映射、规则文件格式及冲突；国际服务域名覆盖、共享父域与国内版的排除边界
 - AI 与国外流量的代理约束、普通服务的可选出口、各组默认选择和两端一致性；国产 AI 国际版独立选组及国内版排除，公网 IP 检测和国产 AI 国际版的精确域名、内置条目与 DNS 出口
 - Node 与 QuickJS 的合成输出和 DNS 顺序对照。另用固定的 CVR 脚本环境和 Concord 源码检查兼容性，避免把 Mihomo 的结果当作新版 FlClash 的实测。
+- 广告拦截检查 TCP 和 UDP 新连接在 `REJECT`、`PASS` 之间切换后的实际路由，覆盖规则下载失败、已有缓存、在线刷新、服务重叠和补丁优先级。
 - Mihomo v1.19.33 和 v1.19.35 分别校验 Linux amd64 下载包 SHA-256 和内核版本。保留规则、DNS 及 tunnel 依赖进行合成配置 `-t`，同时检查退出码和 `test is successful` 日志。
 - 性能门禁：以固定优化前提交为基线，用 [`compat-delta.js`](./tests/compat-delta.js) 明列有意变化，严格对比完整配置和有序诊断（新 VM / 复用 VM）；1000 节点静态、inline 和带拨号配置的负载有动态 `RegExp` 构造次数上限。另以 500 节点纯拨号链检查遍历次数上限，并覆盖通向节点环和组环的链路；同 runner 预热后交替测量 9 次中位数，上传 `routekit-performance` 数据，不把网络延迟或带宽算作提速
 - 隔离运行态 `/proxies` 校验排除成员、类型/Unicode、provider 改名过滤/类型排除、HTTP fallback 更新后的日本/美国成员与畸形 `use`；另行断言脚本输出 dialer，避免仅检查成员遗漏误切
@@ -878,7 +900,7 @@ bash tests/host-ci/check.sh concord
 
 [上游规则检查](./.github/workflows/upstream.yml) 每周一运行，也支持手动触发。推送直连、代理、公网 IP 检测、国产 AI 国际版清单或补丁快照的改动时会自动运行。
 
-工作流检查 CDN 上 38 个 `.mrs` 文件的体积、压缩帧和头部类型，并记录各文件的 SHA-256。Mihomo v1.19.35 从本地加载这批文件，用两端的规则逐个核对代表域名的 HTTPS 分流。测试请求只走回环接口，所有出口均由拒绝连接的标记组代替。
+工作流检查 CDN 上 39 个 `.mrs` 文件的体积、压缩帧和头部类型，并记录各文件的 SHA-256。Mihomo v1.19.35 从本地加载这批文件，用两端的规则逐个核对代表域名的 HTTPS 分流。测试请求只走回环接口，所有出口均由拒绝连接的标记组代替。
 
 另用同一上游提交的 31 份域名文本规则核对两端的分流与 DNS 策略。代表域名的出口与预期不符时，检查会失败。`cn.list` 与 `geolocation-!cn.list` 相对审核快照新增的重叠域名会触发提醒。真实节点、客户端后处理、设备 DNS、TUN / VPN 和用户网络下的规则下载仍需实测。
 
@@ -908,6 +930,7 @@ bash tests/host-ci/check.sh concord
 - [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) — Mihomo 内核
 - [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) — GeoSite / GeoIP `.mrs` 规则集
 - [Koolson/Qure](https://github.com/Koolson/Qure) · [0xWans/Qure](https://github.com/0xWans/Qure) · [lobehub/lobe-icons](https://github.com/lobehub/lobe-icons) — 图标资源
+- Twitter 及其他贡献者的 [Twemoji 盾牌图标](https://github.com/twitter/twemoji/blob/v14.0.2/assets/72x72/1f6e1.png) 用于广告拦截组，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可。
 
 ---
 

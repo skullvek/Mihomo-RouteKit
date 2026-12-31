@@ -1,7 +1,7 @@
 // Clash Verge Rev 全局扩展脚本
-// Version: 2026.12.27-r1
+// Version: 2026.12.31-r1
 // 生成自 src/routekit.js.in；维护者请使用 scripts/sync-scripts.js。
-// 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；地区聚合（自动测速 + 手动节点，按订阅实际地区动态出现）。
+// 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；可切换广告拦截；按订阅地区聚合节点。
 // 用法：订阅 -> 全局扩展脚本（Script）
 
 function main(config, profileName) {
@@ -227,6 +227,8 @@ function main(config, profileName) {
       "https://fastly.jsdelivr.net/gh/0xWans/Qure@master/IconSet/Color/WhatsApp.png",
     games:
       "https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Game.png",
+    ads:
+      "https://fastly.jsdelivr.net/gh/twitter/twemoji@v14.0.2/assets/72x72/1f6e1.png",
 
     hk: "https://flagcdn.com/w160/hk.png",
     mo: "https://flagcdn.com/w160/mo.png",
@@ -590,7 +592,13 @@ function main(config, profileName) {
     serviceSelect("Apple", ICON.apple),
     serviceSelect("游戏平台", ICON.games),
 
-    // 4. 地区聚合：聚合组 = 地区自动测速 + 该地区全部节点
+    // 4. PASS 让新连接继续匹配后续分流规则。
+    {
+      ...select("广告拦截", ICON.ads, ["REJECT", "PASS"]),
+      "default-selected": "REJECT"
+    },
+
+    // 5. 地区聚合：聚合组 = 地区自动测速 + 该地区全部节点
     //    只有订阅里存在节点的地区才建组，空地区不再占用主界面。
     ...ACTIVE_REGIONS.map(regionAggregate),
     ...ACTIVE_REGIONS.map(regionAuto)
@@ -961,7 +969,9 @@ function main(config, profileName) {
         "workbuddy.ai", "www.codebuddy.ai", "www.coze.com", "www.minimax.io", "www.qwencloud.com",
         "www.trae.ai", "www.workbuddy.ai", "z.ai"
       ]
-    }
+    },
+
+    SKULL_Ads: domainProvider("category-ads-all.mrs")
   };
 
   // 保留订阅规则集原名：继承的子规则（包括嵌套逻辑）、嗅探配置等仍引用它们。
@@ -1551,6 +1561,9 @@ function main(config, profileName) {
     // 补丁可纠正其后的服务与国内外通用分类。
     "RULE-SET,SKULL_CustomDirect,DIRECT",
     ...requireProxy("RULE-SET,SKULL_CustomProxy", "国外流量"),
+
+    // 单条规则，确保 PASS 后能继续分流。广告名单仅用于连接匹配。
+    "RULE-SET,SKULL_Ads,广告拦截",
 
     // 中国区 Apple 必须在通用 Apple 前直连
     "RULE-SET,SKULL_AppleCN,DIRECT",

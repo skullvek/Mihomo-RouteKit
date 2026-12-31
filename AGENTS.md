@@ -10,7 +10,7 @@
 
 脚本保留订阅里的 `proxies` / `proxy-providers`，**重建**主策略组、主分流规则和整段 DNS，并合并本项目的 Rule Providers。保留 `sub-rules` 并解析其出站依赖。因此换机场通常不用改脚本。
 
-有节点或 provider 时，两端均生成 **18 个固定主策略组 + 每个已确认有节点的地区 2 组**（可见聚合组 + 隐藏 `url-test`，清单未知时保留全部地区）。Clash Verge Rev / FlClash 分别生成 **98 / 100 条主规则**、**46 / 43 个项目规则集**及完整 `dns` 段。两端共用 38 个 `@meta` 上游 `.mrs`、3 个 Raw 补丁和 2 个内置规则集。桌面端另有 3 个本地 DNS 规则集。
+有节点或 provider 时，两端均生成 **19 个固定主策略组 + 每个已确认有节点的地区 2 组**（可见聚合组 + 隐藏 `url-test`，清单未知时保留全部地区）。Clash Verge Rev / FlClash 分别生成 **99 / 101 条主规则**、**47 / 44 个项目规则集**及完整 `dns` 段。两端共用 39 个 `@meta` 上游 `.mrs`、3 个 Raw 补丁和 2 个内置规则集。桌面端另有 3 个本地 DNS 规则集。
 
 ## 2. 目录地图
 
@@ -51,13 +51,15 @@
    | `漏网之鱼` | `select` | `国外流量`→`全球手动`→`自动选择`→`DIRECT` | `国外流量` |
    | AI 四组（含国产 AI 国际版） | `select` | 全球手动 / 自动选择 / 订阅实际地区的聚合组 | **`default-selected: 全球手动`**，无 `DIRECT` |
    | Google / GitHub / X / YouTube / 流媒体 / Telegram / WhatsApp / Microsoft / Apple / 游戏平台 | `select` | 上述 + `DIRECT` | **`default-selected: 全球手动`** |
+   | `广告拦截`（游戏平台之后、地区组之前） | `select` | `REJECT` → `PASS` | **`default-selected: REJECT`** |
    | 地区聚合 1–9 | `select` | 该地区隐藏自动组 + 该地区全部节点；**完整且可确认的清单里没有该地区节点时不建组；未知时保留全部地区**；归属只看节点名第一个 `｜` / `|` 之前的部分，中转标签不参与判定 | 首位 |
    | 地区自动 1–9 | `url-test` | `hidden: true`，只供聚合组调用；与聚合组一一对应 | — |
 
    `default-selected` 是字符串成员名；`select` 组没有它就从选项第一项开始。改动默认值时必须在 `tests/validate.js` 的 `core design contracts` 里加断言。
 5. **规则顺序固定**（UDP 遇到不支持 UDP 的出站会继续匹配）：
-   LAN（域名 + 私有 IP `no-resolve`）→ 2 条 `PROCESS-NAME`（WhatsApp，进程查找有效时）→ NotebookLM/Gemini 固定后缀 → OpenAI/Claude/Gemini → `SKULL_ChinaAIInternational` → 本地核心代理后缀 → `cn.pool.ntp.org` 及子域（两端）→（仅 FlClash）Cloudflare `INNER` 探针 → `SKULL_IPCheck` → `SKULL_CustomDirect` → `SKULL_CustomProxy` → `apple@cn` / `microsoft@cn` / 国内游戏与下载 CDN → 7 个游戏平台域名集 → 14 个国际服务域名集 → `geolocation-!cn` → `cn` → 5 条服务 IP（`no-resolve`）→ China IP（`no-resolve`）→ `MATCH,漏网之鱼`。
+   LAN（域名 + 私有 IP `no-resolve`）→ 2 条 `PROCESS-NAME`（WhatsApp，进程查找有效时）→ NotebookLM/Gemini 固定后缀 → OpenAI/Claude/Gemini → `SKULL_ChinaAIInternational` → 本地核心代理后缀 → `cn.pool.ntp.org` 及子域（两端）→（仅 FlClash）Cloudflare `INNER` 探针 → `SKULL_IPCheck` → `SKULL_CustomDirect` → `SKULL_CustomProxy` → `SKULL_Ads` → `apple@cn` / `microsoft@cn` / 国内游戏与下载 CDN → 7 个游戏平台域名集 → 14 个国际服务域名集 → `geolocation-!cn` → `cn` → 5 条服务 IP（`no-resolve`）→ China IP（`no-resolve`）→ `MATCH,漏网之鱼`。
    WhatsApp 进程、AI、本地核心代理后缀、IP 检测、代理补丁、游戏平台、14 条国际服务域名、5 条服务 IP（`no-resolve`）及 `geolocation-!cn` 每条路由后紧接同条件 `REJECT`；末尾仍保留 `MATCH,REJECT`。不要改变普通服务组可选 `DIRECT` 的契约。改顺序前先核对重叠域名。`SKULL_ChinaIP` 仅匹配已有地址，只有未知域名时默认经 `国外流量`。`+.pool.ntp.org` 仅用于 Fake-IP 排除，UDP/123 按正常规则匹配。
+   `RULE-SET,SKULL_Ads,广告拦截` 必须是单条规则。`REJECT` 拒绝连接，`PASS` 继续分流。使用 `requireProxy` 会追加同条件拒绝并阻断 `PASS`。`SKULL_Ads` 只匹配连接，DNS policy 与 Fake-IP 排除沿用原有规则。
 6. **DNS 结构**
    - fake-ip `198.18.0.1/16` + `blacklist`（只继承订阅中同为 blacklist 的 filter）。
    - `default-nameserver` 使用 `https://223.5.5.5/dns-query` 和 `https://223.6.6.6/dns-query` 引导。LAN 使用 `system`，冷启动快照覆盖 `.internal` 和私网反向查询，`*.internal` 排除 Fake-IP。
@@ -93,6 +95,7 @@
 
 - **普通域名判错** → `rules/direct.list` 或 `rules/proxy.list`，不改脚本。需要脱离下载或缓存的核心后缀才改模板中的 `GEMINI_SUFFIXES` 或 `CRITICAL_PROXY_SUFFIXES`，并补充回归。阿里云中国区的 `cn.alibabacloud.com` 和 `account-cn.alibabacloud.com` 精确直连，国际站和国际控制台分别收录到代理清单。
 - **某服务需要真实 IP** → `rules/fake-ip-filter.list`（只影响 Fake-IP，不改去向）。
+- **广告误拦** → 用 `PASS` 和新连接复核 `SKULL_Ads`（`category-ads-all.mrs`）。需要固定出口的精确主机可放入直连或代理补丁。修改时检查补丁优先级、服务重叠、TCP/UDP 和开关恢复分流。
 - **公网 IP 回显入口** → `rules/ip-check.list` + 两端 `SKULL_IPCheck.payload`。不加入共享父域、用于对比分流的探针、DNS 泄漏随机域名或公共 STUN；CI 对比内置条目和清单。
 - **客户端内置 IP 检测** → 从对应发布版源码核对所有备用服务。专用主机进入共享清单；FlClash 的 Cloudflare trace 必须保留 `IN-TYPE,INNER`、TCP、精确主机名和端口 443 限定，不加入域名清单或 DNS policy。测试同目标的内核探针与普通请求出口不同；不承诺覆写能接管客户端自行直连的请求。
 - **国产 AI 国际版入口** → `rules/ai-international.list` + 两端 `SKULL_ChinaAIInternational.payload`。用官方文档、地区端点或公开客户端区分国内版；未核实或共用的主机不入新组。普通代理补丁保留，供旧版和未命中内置集的主机使用。
@@ -160,7 +163,7 @@ node -e 'const {execute,SCRIPTS}=require("./tests/helpers");for(const f of SCRIP
 - **Mermaid 10 与 11 的布局宽度不同**：GitHub 用 10.x，本地验证要以 10.9.1 为准；宽度尽量压在 950px 以内，否则被缩成小字。
 - **GitHub 的 Mermaid 在跨域 iframe 里渲染**：页面 DOM 查不到图内 `<svg>` 是正常的，判断标准是 `iframe[src*="markdown/mermaid"]` 的数量。
 - **客户端会在脚本之后回写自己的设置**：`mode`、`unified-delay`、顶层 `ipv6`、`find-process-mode`、TUN 全部以 App 为准，脚本里写了也可能被覆盖——不要承诺「脚本已强制」。
-- **别写死 36 组**：地区组数量由订阅节点决定——`direct-proxies.json` 只有香港 / 美国 → 22 组，`provider-only.json` 只有 NRT → 20 组，`mixed-provider.json` 是新加坡 + 台湾 → 22 组。断言组数前先看 fixture 里到底有哪些地区；远端/file fallback、未知或畸形 inline 清单、不确定 regexp2/改名都会退回 9 个地区全保留。
+- **别写死 37 组**：地区组数量由订阅节点决定——`direct-proxies.json` 只有香港 / 美国 → 23 组，`provider-only.json` 只有 NRT → 21 组，`mixed-provider.json` 是新加坡 + 台湾 → 23 组。断言组数前先看 fixture 里到底有哪些地区；远端/file fallback、未知或畸形 inline 清单、不确定 regexp2/改名都会退回 9 个地区全保留。
 - **WhatsApp `PROCESS-NAME`**：依赖宿主能查到桌面进程；没有进程信息时靠 `whatsapp.mrs` 域名和 `facebook.mrs` Meta 网段，未识别的 P2P UDP 回落通用规则。
 - **FlClash 的 DNS 覆写**：客户端 DNS 字段覆写或追加系统 DNS 会改变结果；排查时检查最终生效配置，不以脚本输出代替。
 

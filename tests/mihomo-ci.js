@@ -213,13 +213,17 @@ async function main() {
     return;
   }
   let remoteNodes = [node('香港备用')];
-  let directAvailable = false;
+  let rulesAvailable = false;
+  const updates = new Map([
+    ['/SKULL_CustomDirect', '+.wise.com\nnext.example\n'],
+    ['/SKULL_CustomProxy', 'new-proxy.example\n'],
+    ['/SKULL_Ads', 'ad-google.example\nad-cn.example\nad-foreign.example\nnext.example\nnew-proxy.example\n']
+  ]);
   const server = http.createServer((req, res) => {
-    if (['/SKULL_Lan', '/SKULL_LanIP', '/SKULL_China', '/SKULL_CustomDirect', '/SKULL_CustomProxy', '/SKULL_OpenAI', '/SKULL_Claude', '/SKULL_Gemini', '/SKULL_GitHub'].includes(req.url)) {
-      const available = (req.url === '/SKULL_CustomDirect' || req.url === '/SKULL_CustomProxy') && directAvailable;
-      res.writeHead(available ? 200 : 404, {'Content-Type': 'text/plain'});
-      res.end(!available ? 'unavailable\n' : req.url === '/SKULL_CustomProxy'
-        ? 'new-proxy.example\n' : '+.wise.com\nnext.example\n');
+    if (req.url.startsWith('/SKULL_')) {
+      const content = rulesAvailable && updates.get(req.url);
+      res.writeHead(content ? 200 : 404, {'Content-Type': 'text/plain'});
+      res.end(content || 'unavailable\n');
       return;
     }
     res.writeHead(200, {'Content-Type': 'application/json'});
@@ -258,9 +262,9 @@ async function main() {
       const directory = path.join(artifacts, index + '-routing');
       fs.mkdirSync(directory);
       const tools = {binary, fullConfig, reservePort, request, eventually, stop};
-      await routingRuntime(script, directory, origin, () => { directAvailable = true; }, tools);
-      directAvailable = false;
-      console.log(`${script}: UDP routing, DNS policy and rule provider fallback + refresh passed`);
+      await routingRuntime(script, directory, origin, () => { rulesAvailable = true; }, tools);
+      rulesAvailable = false;
+      console.log(`${script}: ad blocking and PASS, UDP routing, DNS policy and provider fallback + refresh passed`);
       const fakeIp = path.join(artifacts, index + '-fake-ip');
       fs.mkdirSync(fakeIp);
       await fakeIpRuntime(script, fakeIp, origin, tools);

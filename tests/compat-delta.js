@@ -11,7 +11,7 @@ const inline = payload => ({type: 'inline', behavior: 'domain', format: 'text', 
 const generatedGroups = new Set([
   '全球手动', '自动选择', '国外流量', '漏网之鱼', 'ChatGPT', 'Claude',
   'Gemini / NotebookLM', '国产 AI 国际版', 'Google', 'GitHub', 'Microsoft', 'Apple',
-  'Telegram', 'WhatsApp', 'X', 'YouTube', '流媒体', '游戏平台',
+  'Telegram', 'WhatsApp', 'X', 'YouTube', '流媒体', '游戏平台', '广告拦截',
   '香港聚合', '香港自动', '澳门聚合', '澳门自动', '台湾聚合', '台湾自动',
   '新加坡聚合', '新加坡自动', '韩国聚合', '韩国自动', '日本聚合', '日本自动',
   '美国聚合', '美国自动', '欧洲聚合', '欧洲自动', '其他地区', '其他自动'
@@ -113,6 +113,26 @@ function servicePolicies(policy, file) {
   result['rule-set:SKULL_China'] = domestic;
   return result;
 }
+// Only the historical configuration gains the new selector, final provider and optional route.
+function addAdBlocking(output) {
+  const groups = output['proxy-groups'];
+  const games = groups.findIndex(group => group.name === '游戏平台');
+  assert.ok(games >= 0);
+  groups.splice(games + 1, 0, {
+    name: '广告拦截', type: 'select',
+    icon: 'https://fastly.jsdelivr.net/gh/twitter/twemoji@v14.0.2/assets/72x72/1f6e1.png',
+    proxies: ['REJECT', 'PASS'], 'default-selected': 'REJECT'
+  });
+  output['rule-providers'].SKULL_Ads = {
+    type: 'http', behavior: 'domain', format: 'mrs', path: './ruleset/skull/category-ads-all.mrs',
+    url: 'https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-ads-all.mrs',
+    interval: 86400, proxy: '国外流量', 'size-limit': 16777216
+  };
+  const apple = output.rules.indexOf('RULE-SET,SKULL_AppleCN,DIRECT');
+  assert.equal(output.rules[apple - 1], 'RULE-SET,SKULL_CustomProxy,REJECT');
+  output.rules.splice(apple, 0, 'RULE-SET,SKULL_Ads,广告拦截');
+}
+
 function expectedCompat(output, file) {
   if (!output || typeof output !== 'object') return output;
   alignGroupPatterns(output);
@@ -200,6 +220,7 @@ function expectedCompat(output, file) {
     return [rule, `${condition},REJECT${noResolve ? ',no-resolve' : ''}`];
   });
   assert.equal(newGuards.size, NEW_GUARDED_CONDITIONS.size, 'expected exact count of newly guarded rules');
+  addAdBlocking(output);
   const fakeIp = output.dns['fake-ip-filter'];
   assert.deepEqual(fakeIp.slice(-OLD_FAKE_IP_TAIL.length), OLD_FAKE_IP_TAIL);
   output.dns['fake-ip-filter'] = [...new Set([...fakeIp.slice(0, -OLD_FAKE_IP_TAIL.length), ...NEW_FAKE_IP_TAIL])];
