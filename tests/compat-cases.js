@@ -33,7 +33,52 @@ module.exports = [
   },
   {
     label: 'stale-filter-references',
-    input: {proxies: [node('JP01')], dns: {'fake-ip-filter': ['rule-set:absent', 'rule-set:SKULL_LanIP', '+.keep.example']}}
+    input: {proxies: [node('JP01')], dns: {
+      'fake-ip-filter': ['rule-set:absent', 'rule-set:SKULL_LanIP', 'rule-set:SKULL_Ads', '+.keep.example']
+    }}
+  },
+  {
+    label: 'ad-group-exclusion-after-alias',
+    input: {
+      proxies: [node('日本01', {'dialer-proxy': '业务组'}), node('香港01'), node('__SKULL_DEP__广告拦截')],
+      'proxy-groups': [
+        {name: '广告拦截', type: 'select', proxies: ['日本01']},
+        {name: '业务组', type: 'select', proxies: ['广告拦截', '香港01', 'DIRECT'], 'exclude-filter': '^广告拦截$`^DIRECT$'}
+      ]
+    },
+    // The excluded alias must not turn the valid dialer into a cycle.
+    dialers: {日本01: '业务组'}, hiddenGroups: ['___SKULL_DEP__广告拦截'],
+    rawMembers: {业务组: ['___SKULL_DEP__广告拦截', '香港01', 'DIRECT']},
+    members: {业务组: ['香港01'], 广告拦截: ['REJECT', 'PASS']}
+  },
+  {
+    label: 'ad-node-exclusion-after-alias',
+    input: {
+      proxies: [node('广告拦截'), node('日本01')],
+      'proxy-groups': [{name: 'legacy', type: 'select', 'include-all-proxies': true, 'exclude-filter': '^广告拦截$'}],
+      'sub-rules': {dedicated: ['DOMAIN,node.example,广告拦截', 'MATCH,legacy']}
+    },
+    subRules: {dedicated: ['DOMAIN,node.example,__SKULL_NODE__广告拦截', 'MATCH,legacy']},
+    members: {legacy: ['日本01']}
+  },
+  {
+    label: 'missing-ad-outbound',
+    input: {
+      proxies: [node('日本01', {'dialer-proxy': '广告拦截'})],
+      'proxy-groups': [{name: 'legacy', type: 'select', proxies: ['广告拦截', 'DIRECT']}],
+      'sub-rules': {
+        dedicated: ['DOMAIN,service.example,广告拦截', 'SUB-RULE,(NETWORK,UDP),广告拦截', 'MATCH,DIRECT'],
+        广告拦截: ['MATCH,legacy']
+      },
+      tunnels: ['tcp,' + loop + ',广告拦截']
+    },
+    subRules: {
+      dedicated: ['DOMAIN,service.example,REJECT', 'SUB-RULE,(NETWORK,UDP),广告拦截', 'MATCH,DIRECT'],
+      广告拦截: ['MATCH,legacy']
+    },
+    dialers: {日本01: 'REJECT'}, tunnels: ['tcp,' + loop + ',REJECT'],
+    rawMembers: {legacy: ['REJECT', 'DIRECT']}, members: {legacy: ['REJECT', 'DIRECT']},
+    diagnostic: '代理依赖不存在：广告拦截'
   },
   {
     label: 'tunnel-only-dependency',

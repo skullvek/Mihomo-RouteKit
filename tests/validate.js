@@ -423,15 +423,30 @@ for (const file of SCRIPTS) {
     assert.deepEqual(c.rules.filter(rule => rule.includes('SKULL_Ads')), ['RULE-SET,SKULL_Ads,广告拦截']);
     assert.doesNotMatch(JSON.stringify(c.dns), /SKULL_Ads|广告拦截/);
   });
+  test(`${file}: stale Fake-IP references cannot select the project ad list`, () => {
+    const input = fixture('direct-proxies');
+    input['rule-providers'] = {legacy: {type: 'inline', behavior: 'domain', format: 'text', payload: ['kept.example']}};
+    input.dns = {'fake-ip-filter-mode': 'blacklist', 'fake-ip-filter': ['RULE-SET:SKULL_Ads, legacy', '+.keep.example']};
+    const diagnostics = [];
+    const c = execute(file, input, {diagnostics});
+    const filter = c.dns['fake-ip-filter'];
+    assert.deepEqual(filter.filter(value => value.startsWith('rule-set:')), ['rule-set:SKULL_FakeIPFilter', 'rule-set:legacy']);
+    assert.ok(filter.includes('+.keep.example'));
+    assert.ok(diagnostics.some(message => message.includes('Fake-IP 规则集缺失')));
+    assert.ok(c.rules.includes('RULE-SET,SKULL_Ads,广告拦截'));
+  });
   test(`${file}: ad provider and cache collisions preserve the subscription and its references`, () => {
     const input = fixture('direct-proxies');
     const path = './ruleset/skull/category-ads-all.mrs';
     const inherited = {type: 'file', behavior: 'domain', format: 'mrs', path};
     input['rule-providers'] = {SKULL_Ads: inherited};
     input['sub-rules'] = {old: ['RULE-SET,SKULL_Ads,DIRECT']};
+    input.dns = {'fake-ip-filter': ['rule-set:SKULL_Ads,__SKULL_RULE__SKULL_Ads']};
     const c = execute(file, input);
     assert.deepEqual(c['rule-providers'].SKULL_Ads, inherited);
     assert.deepEqual(c['sub-rules'].old, ['RULE-SET,SKULL_Ads,DIRECT']);
+    assert.ok(c.dns['fake-ip-filter'].includes('rule-set:SKULL_Ads'));
+    assert.ok(!c.dns['fake-ip-filter'].includes('rule-set:__SKULL_RULE__SKULL_Ads'));
     assert.ok(c.rules.includes('RULE-SET,__SKULL_RULE__SKULL_Ads,广告拦截'));
     const project = c['rule-providers'].__SKULL_RULE__SKULL_Ads;
     assert.equal(project.path, './ruleset/skull/_category-ads-all.mrs');

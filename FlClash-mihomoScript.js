@@ -1,5 +1,5 @@
 // FlClash 扩展脚本（Android / Windows / macOS / Linux）
-// Version: 2026.12.31-r1
+// Version: 2026.12.31-r2
 // 生成自 src/routekit.js.in；维护者请使用 scripts/sync-scripts.js。
 // 目标：国内直连、国外代理；AI 强制代理；常用国际服务独立；可切换广告拦截；按订阅地区聚合节点。
 // 用法：新建脚本并粘贴全文；当前订阅 -> 扩展/覆写 -> 脚本，选中本脚本。
@@ -526,6 +526,7 @@ function main(config) {
   // AI 和国外流量同样只提供代理选项，服务组另允许显式选 DIRECT。
   const CHINA_AI_INTERNATIONAL_GROUP = "国产 AI 国际版";
   const GEMINI_GROUP = "Gemini / NotebookLM";
+  const AD_GROUP = "广告拦截";
   const PROXY_OPTIONS = ["全球手动", "自动选择", ...REGION_GROUPS];
   const SERVICE_OPTIONS = [...PROXY_OPTIONS, "DIRECT"];
   const withManualDefault = (name, icon, options) => ({
@@ -596,7 +597,7 @@ function main(config) {
 
     // 4. PASS 让新连接继续匹配后续分流规则。
     {
-      ...select("广告拦截", ICON.ads, ["REJECT", "PASS"]),
+      ...select(AD_GROUP, ICON.ads, ["REJECT", "PASS"]),
       "default-selected": "REJECT"
     },
 
@@ -1120,6 +1121,16 @@ function main(config) {
     const aliases = new Set();
     const retained = [];
 
+    // 内核按最终成员名应用 exclude-filter。保留原引用，并为确定被排除的改名成员追加精确匹配。
+    const preserveExclusion = (frame, original, alias) => {
+      const pattern = frame.copy["exclude-filter"];
+      if (patternMatches(pattern, original) !== true || patternMatches(pattern, alias) === true) return;
+      if (!frame.excludedAliases) frame.excludedAliases = new Set();
+      // 反引号是 Mihomo 和 Concord 的多表达式分隔符。
+      const literal = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/`/g, "\\x60");
+      frame.excludedAliases.add("^" + literal + "$");
+    };
+
     // 按深度优先顺序展开旧组，先登记别名；不用 JS 调用栈承载订阅深度。
     const resolveOne = (name, pending) => {
       if (typeof name !== "string") {
@@ -1172,7 +1183,8 @@ function main(config) {
         pending.push({ copy, invalidUse, next: 0 });
         return alias;
       }
-      if (nodes.has(name) || newNames.has(name)) return name;
+      // 广告开关只服务于主规则。订阅未定义同名节点或旧组时，PASS 不能让缺失依赖继续匹配。
+      if (nodes.has(name) || (newNames.has(name) && name !== AD_GROUP)) return name;
       report("缺失依赖", `代理依赖不存在：${name}，已替换为 REJECT`);
       return "REJECT";
     };
@@ -1185,7 +1197,12 @@ function main(config) {
         const refs = asArray(copy.proxies);
         if (frame.next < refs.length) {
           const index = frame.next++;
-          refs[index] = resolveOne(refs[index], pending);
+          const original = refs[index];
+          const target = resolveOne(original, pending);
+          refs[index] = target;
+          if (target !== original && (aliases.has(target) || nodes.has(target))) {
+            preserveExclusion(frame, original, target);
+          }
           continue;
         }
         if (frame.finished) {
@@ -1194,6 +1211,10 @@ function main(config) {
           continue;
         }
         frame.finished = true;
+        if (copy["exclude-filter"] && (copy["include-all"] || copy["include-all-proxies"])) {
+          for (const [original, alias] of nodeAliases) preserveExclusion(frame, original, alias);
+        }
+        if (frame.excludedAliases) copy["exclude-filter"] += "`" + [...frame.excludedAliases].join("`");
         const alias = copy.name;
         // 未声明时内核会用 COMPATIBLE（直连）；过滤或更新造成空组也必须拒绝。
         const fallback = copy["empty-fallback"];
@@ -1504,7 +1525,7 @@ function main(config) {
   // ---------- 6. 分流规则 ----------
   // 内核会跳过不支持 UDP 的出站，紧随其后的同条件规则负责拒绝。
   const requireProxy = (condition, group, params = "") => [`${condition},${group}${params}`, `${condition},REJECT${params}`];
-  // 优先级：LAN → 进程 → AI / 核心代理 → NTP → IP 检测 → 自定义直连/代理补丁 → 服务 → 国外域名 → 中国域名 → IP → MATCH
+  // 优先级：LAN → 进程 → AI / 核心代理 → NTP → IP 检测 → 自定义直连/代理补丁 → 广告 → 服务 → 国外域名 → 中国域名 → IP → MATCH
   // NotebookLM / Gemini 必须早于通用 Google。
   const serviceRoutes = [
     ["SKULL_Steam", "游戏平台"],
@@ -1561,7 +1582,7 @@ function main(config) {
     ...requireProxy("RULE-SET,SKULL_CustomProxy", "国外流量"),
 
     // 单条规则，确保 PASS 后能继续分流。广告名单仅用于连接匹配。
-    "RULE-SET,SKULL_Ads,广告拦截",
+    `RULE-SET,SKULL_Ads,${AD_GROUP}`,
 
     // 中国区 Apple 必须在通用 Apple 前直连
     "RULE-SET,SKULL_AppleCN,DIRECT",
@@ -1628,6 +1649,8 @@ function main(config) {
     if (/^rule-set:/i.test(entry)) {
       const names = entry.slice(9).split(",").map((name) => name.trim());
       const valid = names.filter((name) => {
+        // 只排除项目广告集的实际名称，允许订阅继续使用自己定义的同名规则集。
+        if (name === ruleName("SKULL_Ads")) return false;
         if (!name || !Object.prototype.hasOwnProperty.call(mergedRuleProviders, name)) return false;
         const provider = mergedRuleProviders[name];
         return provider && (provider.behavior === "domain" || provider.behavior === "classical");

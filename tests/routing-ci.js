@@ -524,11 +524,13 @@ async function routingRuntime(script, directory, origin, setRulesAvailable, tool
 
 async function fakeIpRuntime(script, directory, origin, tools) {
   const {binary, fullConfig, eventually, stop} = tools;
-  const output = execute(script, {proxies: [node('日本01')], dns: {'fake-ip-filter': ['+.airport.example']}});
+  const output = execute(script, {proxies: [node('日本01')], dns: {'fake-ip-filter': ['+.airport.example', 'rule-set:SKULL_Ads']}});
   const out = fullConfig(output, directory, origin);
   const peers = new Set();
   let proxy;
   fs.writeFileSync(out['rule-providers'].SKULL_FakeIPFilter.path, 'provider-bypass.example\n');
+  // A stale blacklist entry must not turn the generated connection rule into a DNS exclusion.
+  fs.writeFileSync(out['rule-providers'].SKULL_Ads.path, 'ad-fake.example\n');
   const sockets = [];
   let child;
   let closed;
@@ -569,7 +571,7 @@ async function fakeIpRuntime(script, directory, origin, tools) {
     await eventually('fake-ip DNS ready', child, () => log, () => dnsReady(log, dnsPort));
     const resolver = new Resolver({timeout: 500, tries: 1});
     resolver.setServers(['127.0.0.1:' + dnsPort]);
-    for (const [host, expected] of [['fresh.example', /^198\.18\./],
+    for (const [host, expected] of [['fresh.example', /^198\.18\./], ['ad-fake.example', /^198\.18\./],
       ['gateway.lan', '127.0.0.14'], ['nas.home.arpa', '127.0.0.14'], ['host.localdomain', '127.0.0.14'], ['nas.internal', '127.0.0.14'],
       ['localhost.sec.qq.com', '127.0.0.14'], ['localhost.weixin.qq.com', '127.0.0.14'], ['localhost.work.weixin.qq.com', '127.0.0.14'],
       ['cn.ntp.org.cn', '127.0.0.13'], ['0.cn.pool.ntp.org', '127.0.0.13'], ['0.pool.ntp.org', '127.0.0.12'],

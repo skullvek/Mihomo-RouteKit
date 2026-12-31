@@ -55,10 +55,10 @@
 
 | 客户端 | 平台 | 脚本版本 | 脚本 |
 | --- | --- | --- | --- |
-| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.31-r1` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
-| **FlClash** | Android / Windows / macOS / Linux | `2026.12.31-r1` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
+| **Clash Verge Rev** | Windows / macOS / Linux | `2026.12.31-r2` | [`Clash-Verge-Rev-mihomoScript.js`](./Clash-Verge-Rev-mihomoScript.js) |
+| **FlClash** | Android / Windows / macOS / Linux | `2026.12.31-r2` | [`FlClash-mihomoScript.js`](./FlClash-mihomoScript.js) |
 
-> 两份脚本顶部版本标识当前统一为 `2026.12.31-r1`，并非每次补丁提交都修改版本标识。
+> 两份脚本顶部版本标识当前统一为 `2026.12.31-r2`，并非每次补丁提交都修改版本标识。
 
 > **从旧版升级**时，客户端可能恢复已保存的选择。要让国际服务走代理，请在规则模式下检查 `Microsoft`、`Apple` 和 `游戏平台`，将仍选为 `DIRECT` 的组切到 `全球手动`。已收录的中国区服务和国内游戏下载仍优先直连。FlClash 用户请同时刷新 `SKULL_CustomDirect` 和 `SKULL_CustomProxy` 两个规则集。
 >
@@ -296,6 +296,8 @@ AI 组选项仅包含：
 `SKULL_Ads` 使用 MetaCubeX 的 [category-ads-all.mrs](https://github.com/MetaCubeX/meta-rules-dat/blob/meta/geo/geosite/category-ads-all.mrs)，每 24 小时检查更新。更新失败时使用有效缓存。首次下载失败且没有缓存时，连接继续按后续规则分流，可在网络恢复后手动刷新 `SKULL_Ads`。
 
 拦截发生在连接阶段，DNS 仍按原有域名策略解析。此功能适用于内核能识别域名的独立广告请求。广告和正文共用同一主机时，域名规则无法区分两者，网页也可能保留广告空位。
+
+广告开关只作用于主分流规则。订阅中引用的同名节点或旧组会使用独立别名。若订阅缺少对应出站，脚本将该引用改为 `REJECT` 并告警。Fake-IP 排除项中指向项目广告集的引用会被忽略，订阅自带的同名规则集仍可供其原有排除项使用。
 
 **排查误拦**时，先切换到 `PASS` 再重试登录、支付或播放。若功能恢复，切回 `REJECT` 并核对日志中的命中域名。维护者可将确认需要固定出口的精确主机名加入 [直连补丁](./rules/direct.list) 或 [代理补丁](./rules/proxy.list)。两份补丁优先于广告拦截，也会指定该主机的 DNS 出口。
 
@@ -657,7 +659,7 @@ FlClash v0.9.0+ 应取消已选的 DNS 覆写字段，并关闭“追加系统 D
 
 `listeners.rule` 和 `SUB-RULE` 引用子规则名称。有效规则保留原条件、参数和顺序，出站名称随依赖更新。目标缺失或形成自环、互环时，仅把相应引用改成同条件的 `REJECT`。主分流的优先级和代理保护规则不自动覆盖这些专用链。
 
-若旧组名称与脚本主组重名，会使用 `__SKULL_DEP__...` 形式生成隐藏别名，避免覆盖脚本主策略组。
+若旧组名称与脚本主组重名，会使用 `__SKULL_DEP__...` 形式生成隐藏别名，避免覆盖脚本主策略组。如果旧组的 `exclude-filter` 明确排除了某个成员，脚本会在成员改名后追加针对其别名的精确排除条件。
 
 遇到名称冲突、循环依赖或缺失引用时，脚本会修复相应字段并记录告警。
 
@@ -902,7 +904,7 @@ bash tests/host-ci/check.sh concord
 
 工作流检查 CDN 上 39 个 `.mrs` 文件的体积、压缩帧和头部类型，并记录各文件的 SHA-256。Mihomo v1.19.35 从本地加载这批文件，用两端的规则逐个核对代表域名的 HTTPS 分流。测试请求只走回环接口，所有出口均由拒绝连接的标记组代替。
 
-另用同一上游提交的 31 份域名文本规则核对两端的分流与 DNS 策略。代表域名的出口与预期不符时，检查会失败。`cn.list` 与 `geolocation-!cn.list` 相对审核快照新增的重叠域名会触发提醒。真实节点、客户端后处理、设备 DNS、TUN / VPN 和用户网络下的规则下载仍需实测。
+另用同一上游提交的 32 份域名文本规则核对两端的分流与 DNS 策略。代表域名的出口与预期不符时，检查会失败。`cn.list` 与 `geolocation-!cn.list` 相对审核快照新增的重叠域名会触发提醒。真实节点、客户端后处理、设备 DNS、TUN / VPN 和用户网络下的规则下载仍需实测。
 
 ---
 
